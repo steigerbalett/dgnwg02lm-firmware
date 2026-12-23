@@ -3,6 +3,7 @@
 #define LWIPOPTS_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #define NO_SYS				0
 #define SYS_LIGHTWEIGHT_PROT		1
@@ -81,6 +82,13 @@ void *dgw_calloc(size_t n, size_t size);
 #define DEFAULT_TCP_RECVMBOX_SIZE	16
 #define DEFAULT_UDP_RECVMBOX_SIZE	8
 #define DEFAULT_ACCEPTMBOX_SIZE		8
+
+/* asks a server for the time (netz_time() in netz.c) */
+#define SNTP_SERVER_DNS			1
+#define SNTP_CHECK_RESPONSE		1	/* only from this server */
+#define SNTP_STARTUP_DELAY		0
+#define SNTP_SET_SYSTEM_TIME(s)		clock_set(s, NULL)
+void clock_set(uint32_t now, const char *tz);
 
 #define LWIP_STATS			0
 #define CHECKSUM_BY_HARDWARE		0

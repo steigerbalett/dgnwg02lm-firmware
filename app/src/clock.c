@@ -1,12 +1,14 @@
-/* Date and time, for the alarm clock of 0.9.0. Home Assistant tells the time and the rule
+/* Date and time, for the alarm clock. Home Assistant tells the time and the rule
  * for summer time, as text like "CET-1CEST,M3.5.0,M10.5.0/3" (POSIX). In between the
- * gateway counts on by itself. */
+ * gateway counts on by itself. With MQTT, or while Home Assistant does not answer, a
+ * time server is asked. */
 #include <string.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include "dgw.h"
 
 #define DAY 86400
+#define HA_WAIT 120		/* so long Home Assistant has time to tell it */
 
 struct rule {
 	int month, week, wday, time;	/* time in seconds, may be negative */
@@ -15,8 +17,9 @@ static struct zone {
 	int std, dst;		/* seconds east of Greenwich */
 	int has_dst;
 	struct rule from, to;
-} zone;
-static uint32_t base;		/* time at the start of the gateway, 0 = not known */
+} zones[2];
+static volatile int cur;	/* this one counts, the other one may be filled */
+static volatile uint32_t base;	/* time at the start of the gateway, 0 = not known */
 
 /* ---- calendar: days since 1970-01-01 ---- */
 
@@ -157,30 +160,63 @@ static uint32_t start_2020(void)	/* so that 32 bits with a sign are enough */
 	return (uint32_t)days(2020, 1, 1) * DAY;
 }
 
-/* tz NULL or damaged = stays */
+/* takes over a time zone, "" = the usual one; damaged = the old one stays */
+static int take(const char *tz)
+{
+	int other = !cur;
+
+	if (parse(tz[0] ? tz : CLOCK_ZONE, &zones[other]) < 0)
+		return -1;
+	cur = other;
+	return 0;
+}
+
+int clock_zone(const char *tz)
+{
+	if (strlen(tz) >= CFG_STR || take(tz) < 0)
+		return -1;
+	if (strcmp(tz, cfg.tz)) {
+		strcpy(cfg.tz, tz);
+		psm_set_single("dgw", "tz", tz);
+	}
+	return 0;
+}
+
+/* tz NULL, "" or damaged = stays */
 void clock_set(uint32_t now, const char *tz)
 {
-	struct zone z;
-
 	if (now < start_2020())
 		return;
 	if (!base)
 		wmprintf("[uhr] Uhrzeit ist da\r\n");
 	base = now - uptime_s();
-	if (tz && strlen(tz) < CFG_STR && strcmp(tz, cfg.tz) && !parse(tz, &z)) {
-		zone = z;
-		strcpy(cfg.tz, tz);
-		psm_set_single("dgw", "tz", tz);
-	}
+	if (tz && tz[0] && strcmp(tz, cfg.tz))
+		clock_zone(tz);
 }
 
 /* the time zone from the last start */
 void clock_init(void)
 {
-	struct zone z;
+	if (take(cfg.tz) < 0)
+		take("");
+}
 
-	if (!parse(cfg.tz, &z))
-		zone = z;
+static int asked;
+
+void clock_server(void)
+{
+	if (asked)
+		netz_time(cfg.ntp[0] ? cfg.ntp : CLOCK_SERVER);
+}
+
+/* once per second: who tells the time? */
+void clock_step(void)
+{
+	if (asked || base || !dev_ip[0] ||
+	    uptime_s() < (cfg.ha_direct ? HA_WAIT : 1))
+		return;
+	asked = 1;
+	clock_server();
 }
 
 uint32_t clock_now(void)
@@ -192,17 +228,18 @@ uint32_t clock_now(void)
 int clock_local(uint32_t t, struct clock *c)
 {
 	int32_t s = t - start_2020(), from, to;
-	int off = zone.std, n, on;
+	const struct zone *z = &zones[cur];
+	int off = z->std, n, on;
 
 	if (t < start_2020())
 		return -1;
-	if (zone.has_dst) {
-		date((s + zone.std) / DAY + days(2020, 1, 1), c);
-		from = when(c->year, &zone.from) - zone.std;
-		to = when(c->year, &zone.to) - zone.dst;
+	if (z->has_dst) {
+		date((s + z->std) / DAY + days(2020, 1, 1), c);
+		from = when(c->year, &z->from) - z->std;
+		to = when(c->year, &z->to) - z->dst;
 		on = from < to ? s >= from && s < to : s >= from || s < to;
 		if (on)
-			off = zone.dst;
+			off = z->dst;
 	}
 	s += off;
 	if (s < 0)
@@ -215,4 +252,42 @@ int clock_local(uint32_t t, struct clock *c)
 	c->min = s / 60 % 60;
 	c->sec = s % 60;
 	return 0;
+}
+
+/* seconds from what the clock shows at t to this minute, -12 h..12 h */
+static int off_by(uint32_t t, int minute)
+{
+	struct clock c;
+	int d;
+
+	clock_local(t, &c);
+	d = minute * 60 - (c.hour * 3600 + c.min * 60 + c.sec);
+	return d > DAY / 2 ? d - DAY : d < -DAY / 2 ? d + DAY : d;
+}
+
+/* The first time at or after t at which the clock shows this minute of the day,
+ * 0 = the time is not known. When summer time begins it may be left out, then it
+ * is the moment of the change. When it ends, only the first of two counts. */
+uint32_t clock_next(uint32_t t, int minute)
+{
+	uint32_t n, lo, mid;
+	int d;
+
+	if (t < start_2020())
+		return 0;
+	d = off_by(t, minute);
+	n = t + (d < 0 ? d + DAY : d);
+	d = off_by(n, minute);	/* the time was changed in between */
+	if (d && !off_by(n + d, minute)) {
+		n += d;
+	} else if (d < 0) {
+		for (lo = n + d; n - lo > 1; ) {
+			mid = lo + (n - lo) / 2;
+			if (off_by(mid, minute) > 0)
+				lo = mid;
+			else
+				n = mid;
+		}
+	}
+	return off_by(n - 3600, minute) ? n : clock_next(n + 1, minute);
 }

@@ -81,6 +81,15 @@ struct dgw_cfg {
 	int btn_light;		/* a short press switches the light */
 	int lux_raw, lux_ref;	/* this raw value is so many lux, 0 = curve */
 	char tz[CFG_STR];	/* time zone, set by Home Assistant */
+	char ntp[CFG_STR];	/* tells the time without it, "" = the usual one */
+	int wk_on;		/* alarm clock: */
+	int wk_time;		/* minute of the day */
+	int wk_days;		/* bit 0 = Sunday, 0 = only once */
+	char wk_tone[24];
+	int wk_vol;
+	int wk_light;		/* so many minutes earlier the light starts */
+	int wk_snooze;		/* minutes, 0 = the button ends it */
+	uint32_t wk_from;	/* alarms before this time are over */
 };
 extern struct dgw_cfg cfg;
 void cfg_load(void);
@@ -89,6 +98,8 @@ void cfg_factory(void);		/* everything as new after a restart */
 void cfg_set_volume(int v);
 void cfg_lux(int raw, int ref);	/* 0, 0 = none */
 void cfg_set_confirmed(int v);
+void cfg_wake(void);		/* stores the alarm clock */
+void cfg_wake_from(uint32_t t);
 int cfg_set_api_key(const uint8_t *key);
 #define LUX_TOP 5175		/* raw value, most the sensor can tell */
 #define LUX_LOW 250		/* between these it can be compared with */
@@ -104,6 +115,29 @@ void clock_init(void);
 void clock_set(uint32_t now, const char *tz);
 uint32_t clock_now(void);	/* seconds since 1970, 0 = not known */
 int clock_local(uint32_t t, struct clock *c);
+uint32_t clock_next(uint32_t t, int minute);
+int clock_zone(const char *tz);	/* -1 = damaged */
+void clock_step(void);
+void clock_server(void);	/* another one has been set */
+#define CLOCK_ZONE "CET-1CEST,M3.5.0,M10.5.0/3"
+#define CLOCK_SERVER "pool.ntp.org"
+void netz_time(const char *server);	/* mw320/src/netz.c, calls clock_set() */
+
+/* ---- wake.c: the alarm clock ---- */
+enum { WAKE_REST, WAKE_LIGHT_UP, WAKE_RING, WAKE_SNOOZING };
+#define WAKE_LIGHT 60		/* most minutes */
+#define WAKE_SNOOZE 30
+void wake_init(void);
+void wake_step(uint32_t now);	/* once per second */
+void wake_changed(void);	/* after new settings in cfg */
+int wake_set(const char *key, const char *value);	/* or one as text */
+void wake_try(int on);		/* rings now, or ends */
+int wake_button(void);		/* 1 = the press was for the alarm clock */
+int wake_state(void);
+uint32_t wake_next(void);	/* time of the next alarm, 0 = none */
+const char *wake_set_name(int i);	/* the choices of days, NULL = no more */
+const char *wake_days(void);	/* the one that is set */
+const char *wake_tone(void);	/* its name */
 
 /* ---- sign.c ---- */
 #define SIGN_TRAILER 72		/* bytes behind the firmware */
@@ -178,6 +212,7 @@ void led_apply(void);	/* takes over led_state, the effect starts again */
 int led_signal(const char *color, const char *fx, int seconds, int bri);
 void led_warn(int on);		/* red flash over everything else */
 void led_pause(int on);		/* dark for a look at the sensor */
+void led_wake(int level);	/* sunrise, 0 = none, 255 = full */
 int led_lit(void);
 void led_status(int mode);	/* 0 off/user, 1 boot, 2 setup, 3 error,
 				 * 4 button held, 5 let it go, 6 short setup,
@@ -189,6 +224,7 @@ void audio_init(void);
  * seconds: > 0, 0 = as long as usual for this tone, TONE_ONCE = once */
 #define TONE_ONCE (-1)
 void siren_start(const char *tone, int seconds, int volume);
+void siren_wake(const char *tone, int seconds, int volume);	/* gets louder */
 void siren_stop(void);
 int siren_active(void);
 void audio_stream(int announce);	/* plays what stream.c has loaded */

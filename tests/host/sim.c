@@ -10,6 +10,8 @@
 #define reboot_later sim_reboot_later
 #include "../../app/src/web.c"
 #undef reboot_later
+#define clock_zone stub_zone	/* the real ones are in clock.c */
+#define clock_server stub_server
 int wlan_list_json(char *o, int n) { return 0; } int wlan_try(const char *s, const char *k, int t) { return 0; }	/* Einrichtungs-WLAN: mw320/tests */
 int luxtest_json(char *o, int n) { static int lx = 40; lx = lx * 5 / 2 % 30000; return snprintf(o, n, "{\"ok\":1,\"msg\":\"Gemessen\",\"gain\":[{\"avg10\":%d,\"min\":%d,\"max\":%d,\"n\":200},{\"avg10\":%d,\"min\":%d,\"max\":%d,\"n\":200},{\"avg10\":%d,\"min\":%d,\"max\":%d,\"n\":200}]}", lx * 5, lx / 2 - 3, lx / 2 + 3, lx * 10, lx - 5, lx + 5, lx * 20, lx * 2 - 9, lx * 2 + 9); }
 #include "mdev_uart.h"
@@ -42,6 +44,7 @@ void fw_bank_info(char *o, int l) { snprintf(o, l, "aktiv 0x16a000 (Gen 14), Res
 int ota_begin(uint32_t t, char *m, int l) { return 0; } int ota_data(const uint8_t *d, uint32_t n, char *m, int l) { return 0; } int ota_end(char *m, int l) { snprintf(m, l, "geschrieben"); return 0; } void ota_abort(void) {}
 int httpd_send_response(void *r, const char *a, const char *b, int c, const char *d) { return 0; } void wm_wlan_set_httpd_handlers(void *h, int n) {}
 int wlan_get_mac_address(uint8_t *m) { memcpy(m, "\x04\xcf\x8c\xa1\xb2\xc3", 6); return 0; }
+void netz_time(const char *s) {}
 int main(int argc, char **argv) { struct dgw_cfg new = cfg; host_step();
 	signal(SIGPIPE, SIG_IGN); int port = atoi(argv[1]), ls = real_server(port); read_status = argc > 2 ? atoi(argv[2]) : 0;
 	if (read_status == 1) { locked = 1; read_status = 0; }	/* wie das echte Geraet */

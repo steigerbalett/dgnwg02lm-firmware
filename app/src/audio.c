@@ -340,6 +340,9 @@ static int tone_no, tone_secs, tone_vol;
 static volatile uint32_t played;	/* samples of the running tone */
 /* an alarm that goes on after an announcement, secs = 0: none */
 static struct { int no, vol; volatile int secs; } resume;
+/* alarm clock: samples until it is as loud as it should be, 0 = another tone */
+static volatile uint32_t rise;
+#define RISE (60 * FS)
 static os_thread_t siren_thread;
 static os_thread_stack_define(siren_stack, 3072);
 static os_semaphore_t siren_sem;
@@ -573,7 +576,9 @@ static int play(void)
 			if (!fill_stream(pcm[b]))
 				break;
 		} else {
-			fill(pcm[b], n, amp);
+			/* from a tenth to the whole in a minute */
+			fill(pcm[b], n, n < rise ? amp / 10 + (int)((uint64_t)
+			     (amp - amp / 10) * n / rise) : amp);
 			if (total - n < FRAMES + 256)
 				fade_end(pcm[b], total - n);
 		}
@@ -633,6 +638,7 @@ static void siren_main(os_thread_arg_t arg)
 				tone_vol = resume.vol;
 				tone_secs = resume.secs;
 				resume.secs = 0;
+				rise = rise != 0;	/* is loud already */
 				play_safe();
 			}
 		}
@@ -679,7 +685,7 @@ int audio_diag(char *o, int ol)
 }
 
 /* ends the running tone and starts another one */
-static void start(int no, int seconds, int volume)
+static void start(int no, int seconds, int volume, uint32_t r)
 {
 	static int started;
 	int i;
@@ -693,6 +699,7 @@ static void start(int no, int seconds, int volume)
 	tone_no = no;
 	tone_secs = seconds;
 	tone_vol = volume;
+	rise = r;
 	if (!started) {
 		if (os_semaphore_create(&siren_sem, "siren") != WM_SUCCESS)
 			return;
@@ -704,6 +711,14 @@ static void start(int no, int seconds, int volume)
 	stop_req = 0;
 	run = 1;	/* report ON at once */
 	os_semaphore_put(&siren_sem);
+}
+
+static void launch(int no, int seconds, int volume, uint32_t r)
+{
+	os_mutex_get(&start_mutex, OS_WAIT_FOREVER);
+	resume.secs = 0;
+	start(no, seconds, volume, r);
+	os_mutex_put(&start_mutex);
 }
 
 void siren_start(const char *tone, int seconds, int volume)
@@ -721,10 +736,14 @@ void siren_start(const char *tone, int seconds, int volume)
 		if (no > T_CLOCK || no == T_BEEP)
 			volume = volume * night_percent(cfg.night_vol) / 100;
 	}
-	os_mutex_get(&start_mutex, OS_WAIT_FOREVER);
-	resume.secs = 0;
-	start(no, seconds > 600 ? 600 : seconds, volume);
-	os_mutex_put(&start_mutex);
+	launch(no, seconds > 600 ? 600 : seconds, volume, 0);
+}
+
+void siren_wake(const char *tone, int seconds, int volume)
+{
+	int no = siren_find(tone);
+
+	launch(no < 0 ? T_CLOCK : no, seconds, volume, RISE);
 }
 
 /* plays the stream of stream.c. A running alarm goes on after an
@@ -736,13 +755,14 @@ void audio_stream(int announce)
 	os_mutex_get(&start_mutex, OS_WAIT_FOREVER);
 	if (!announce) {
 		resume.secs = 0;
-	} else if (run && !stop_req && tone_no <= T_CLOCK) {
+	} else if (run && !stop_req && tone_no != TONE_STREAM &&
+		   (tone_no <= T_CLOCK || rise)) {
 		left = tone_secs - (int)(played / FS);
 		resume.no = tone_no;
 		resume.vol = tone_vol;
 		resume.secs = tone_secs > 0 && left > 0 ? left : 0;
 	}
-	start(TONE_STREAM, 0, 0);
+	start(TONE_STREAM, 0, 0, resume.secs > 0 ? rise : 0);
 	os_mutex_put(&start_mutex);
 }
 

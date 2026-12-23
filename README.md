@@ -19,8 +19,9 @@ Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Mes
 
 - **Licht:** RGB-Ring mit Dauerlicht, Blinken, Schnelles Blinken, Flash, Pulsieren, SOS und Regenbogen. Der Zustand übersteht einen Neustart
 - **Ton:** 14 eingebaute Töne, bis zu 8 eigene mit je 41 Sekunden (Upload im Browser; 7, sobald eine Firmware über 600 KB eingespielt wurde), Sprachausgabe von Home Assistant
+- **Wecker:** in Home Assistant oder der Weboberfläche gestellt, mit Sonnenaufgang auf dem Ring, lauter werdendem Ton und Schlummern. Er läuft auf dem Gateway selbst
 - **Sensoren:** Helligkeit in Lux (vorläufige Werte, auf Wunsch abgeglichen), Taster (einfach, doppelt, lang), Zigbee-Netz, Diagnosewerte
-- **Taster ohne Home Assistant:** beendet Alarmtöne, schaltet auf Wunsch das Licht
+- **Taster ohne Home Assistant:** beendet Alarmtöne und den Wecker, schaltet auf Wunsch das Licht
 - **Home Assistant:** direkt über das Protokoll von ESPHome (verschlüsselt) oder über MQTT mit Discovery
 - **Weboberfläche:** Licht, Ton, Zigbee, Einstellungen, Updates, Passwortschutz, Sicherung der Einstellungen, Werkseinstellungen
 - **WLAN:** Einrichtungs-WLAN mit Captive Portal, öffnet sich auch, wenn das eigene WLAN länger fehlt. Hostname einstellbar

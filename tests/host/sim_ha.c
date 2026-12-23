@@ -45,6 +45,7 @@ int os_semaphore_create(os_semaphore_t *s, const char *n) { return sem_init(s, 0
 int wlan_get_mac_address(uint8_t *m) { memcpy(m, "\x04\xcf\x8c\xa1\xb2\xc3", 6); return 0; } int wifi_set_mac_multicast_addr(const char *l, uint32_t n) { return 0; }
 int led_signal(const char *c, const char *f, int s, int b) { printf("SIGNAL %s/%s/%d/%d\n", c, f, s, b); return !strcmp(c, "quark") ? -1 : 0; } void led_warn(int on) { printf("WARNUNG %d\n", on); } void led_pause(int on) {} int led_lit(void) { return 0; } int read_lux(void) { return 214; } int button_level(void) { return 1; } void GPIO_PinModeConfig(int p, int m) { printf("GPIO%d Modus %d\n", p, m); } void GPIO_SetPinDir(int p, int d) {}
 void led_status(int m) {}
+void led_wake(int l) { static int o; if (l != o) printf("SONNE %d\n", o = l); } void netz_time(const char *h) { printf("ZEITSERVER %s\n", h); }
 void led_apply(void) { printf("LED an=%d bri=%d rgb=%d,%d,%d fx=%s regenbogen=%d\n", led_state.on, led_state.bri, led_state.r, led_state.g, led_state.b, led_effects[led_state.fx].key, led_state.rainbow); }
 int mqtt_connected(void) { return 0; } void mqtt_publish_state(void) {} void mqtt_tones_changed(void) {} void mqtt_button(const char *t) {} void mqtt_forget(void) { printf("mqtt_forget\n"); }
 void reboot_later(int ms) { printf("Neustart\n"); rebooting = 1; os_thread_sleep(300); rebooting = 0; }

@@ -192,6 +192,24 @@ void led_pause(int on)
 	paused = on;
 }
 
+static volatile int wake_level;
+
+void led_wake(int level)
+{
+	wake_level = level;
+}
+
+/* the ring with the sunrise of the alarm clock: first a dim red, then a warm
+ * white. It never makes the light darker that is on anyway. */
+static uint32_t sunrise(uint32_t rgb, int l)
+{
+	int r = rgb >> 16, g = rgb >> 8 & 255, b = rgb & 255;
+	int g2 = l * l / 255 * 160 / 255, b2 = l * l / 255 * l / 255 * 70 / 255;
+
+	return (uint32_t)(r > l ? r : l) << 16 | (g > g2 ? g : g2) << 8 |
+	       (b > b2 ? b : b2);
+}
+
 /* has the ring been on in the last second? */
 int led_lit(void)
 {
@@ -293,6 +311,8 @@ static void led_main(os_thread_arg_t arg)
 				     led_state.bri *
 				     night_percent(cfg.night_led) / 100,
 				     now - t0);
+		} else if (wake_level) {
+			/* below */
 		} else if (m == 1) {	/* boot / connecting: dim blue */
 			want = 40;
 		} else if (m == 2 && phase) {	/* setup, chip busy: yellow */
@@ -304,6 +324,8 @@ static void led_main(os_thread_arg_t arg)
 		} else if (m == 6 && now % 3000 < 60) {	/* short setup */
 			want = 60 << 16 | 40 << 8;
 		}
+		if (wake_level && m < 4 && !warn_on && !g.ms)
+			want = sunrise(want, wake_level);
 		if (paused)
 			want = 0;
 		if (want)

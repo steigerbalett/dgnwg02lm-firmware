@@ -246,6 +246,7 @@ int main(void)
 	strcpy(dev_id, "000000");
 #ifndef DGW_MINI
 	clock_init();
+	wake_init();
 	snd_init();
 	jn_init();
 	audio_init();

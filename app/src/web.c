@@ -47,7 +47,7 @@ static char hdr_out[256];
 #ifdef DGW_MINI
 static char js[600];
 #else
-static char js[3400];
+static char js[3900];
 #endif
 
 struct req {
@@ -401,12 +401,14 @@ static void h_status(int fd)
 		     "\"net\":%d,\"lux\":%d,\"raw\":%d,"
 		     "\"siren\":%d,\"snd\":%d,\"hz\":%d,\"confirmed\":%d,\"jn_busy\":%d,"
 		     "\"led\":{\"on\":%d,\"bri\":%d,\"r\":%d,\"g\":%d,"
-		     "\"b\":%d,\"fx\":\"%s\",\"rainbow\":%d},\"bank\":",
+		     "\"b\":%d,\"fx\":\"%s\",\"rainbow\":%d},\"wake\":%d,"
+		     "\"bank\":",
 		     DGW_VERSION, dev_id, dev_ip,
 		     (unsigned long)uptime_s(), mqtt_connected(),
 		     api_clients(), api_encrypted(), stream_state(), lux_value, lux_smooth, siren_active(), audio_result(), audio_rate(), cfg.confirmed, jn_busy != 0,
 		     led_state.on, led_state.bri, led_state.r, led_state.g,
-		     led_state.b, led_effects[led_state.fx].key, led_state.rainbow);
+		     led_state.b, led_effects[led_state.fx].key, led_state.rainbow,
+		     wake_state());
 	n += jstr(js + n, sizeof(js) - n, bank);
 	n += snprintf(js + n, sizeof(js) - n, ",\"tts\":");
 	n += jstr(js + n, sizeof(js) - n, stream_last());
@@ -437,6 +439,15 @@ static void h_status(int fd)
 	n += jstr(js + n, sizeof(js) - n, cfg.upd_url);
 	n += snprintf(js + n, sizeof(js) - n, ",\"upd_zb\":");
 	n += jstr(js + n, sizeof(js) - n, cfg.upd_zb);
+	n += snprintf(js + n, sizeof(js) - n, ",\"wk_on\":%d,\"wk_time\":%d,"
+		      "\"wk_days\":%d,\"wk_vol\":%d,\"wk_light\":%d,"
+		      "\"wk_snooze\":%d,\"wk_tone\":", cfg.wk_on, cfg.wk_time,
+		      cfg.wk_days, cfg.wk_vol, cfg.wk_light, cfg.wk_snooze);
+	n += jstr(js + n, sizeof(js) - n, cfg.wk_tone);
+	n += snprintf(js + n, sizeof(js) - n, ",\"ntp\":");
+	n += jstr(js + n, sizeof(js) - n, cfg.ntp);
+	n += snprintf(js + n, sizeof(js) - n, ",\"tz\":");
+	n += jstr(js + n, sizeof(js) - n, cfg.tz);
 	n += snprintf(js + n, sizeof(js) - n, ",\"hostname\":\"%s\"},"
 		      "\"host\":\"%s\",\"host_def\":\"%s\"", cfg.hostname,
 		      host_name(), host_default());
@@ -446,6 +457,10 @@ static void h_status(int fd)
 	n += jstr(js + n, sizeof(js) - n, start_reason());
 	if (!clock_local(clock_now(), &now))
 		n += snprintf(js + n, sizeof(js) - n, ",\"time\":\"%04d-%02d"
+			      "-%02d %02d:%02d\"", now.year, now.month, now.day,
+			      now.hour, now.min);
+	if (!clock_local(wake_next(), &now))
+		n += snprintf(js + n, sizeof(js) - n, ",\"next\":\"%04d-%02d"
 			      "-%02d %02d:%02d\"", now.year, now.month, now.day,
 			      now.hour, now.min);
 	for (i = 0; i < UPD_N; i++) {	/* gateway, Zigbee chip */
@@ -522,12 +537,19 @@ static void h_config(struct req *r)
 		{ "upd_git", &cfg.upd_git, 0, 1 },
 		{ "warn_wlan", &cfg.warn_wlan, 10, 600 },
 		{ "warn_ha", &cfg.warn_ha, 30, 7200 },
-		{ "warn_sec", &cfg.warn_sec, 0, 600 } };
+		{ "warn_sec", &cfg.warn_sec, 0, 600 },
+		{ "wk_on", &cfg.wk_on, 0, 1 },
+		{ "wk_time", &cfg.wk_time, 0, 24 * 60 - 1 },
+		{ "wk_days", &cfg.wk_days, 0, 0x7f },
+		{ "wk_vol", &cfg.wk_vol, 0, 100 },
+		{ "wk_light", &cfg.wk_light, 0, WAKE_LIGHT },
+		{ "wk_snooze", &cfg.wk_snooze, 0, WAKE_SNOOZE } };
 	static const struct { const char *key, *name; int max; } text[] = {
 		{ "mqtt_host", "Der MQTT-Server", CFG_STR },
 		{ "mqtt_user", "Der MQTT-Benutzer", CFG_STR },
 		{ "mqtt_pass", "Das MQTT-Passwort", CFG_STR },
 		{ "web_pass", "Das Web-Passwort", CFG_STR },
+		{ "ntp", "Der Zeitserver", CFG_STR },
 		{ "upd_url", "Die Adresse der Datei", CFG_URL },
 		{ "upd_zb", "Die Adresse der Zigbee-Datei", CFG_URL } };
 	const struct { const char *key; char *to; } link[UPD_N] = {
@@ -563,6 +585,11 @@ static void h_config(struct req *r)
 			 "Zeichen haben, nur Buchstaben ohne Umlaute, Ziffern "
 			 "und Bindestriche, am Anfang und Ende keinen "
 			 "Bindestrich");
+		return;
+	}
+	if (!form_get((char *)body, "tz", v, sizeof(v)) && clock_zone(v) < 0) {
+		send_msg(r->fd, 400, 0, "Die Zeitzone ist nicht lesbar, sie sieht "
+			 "so aus: " CLOCK_ZONE);
 		return;
 	}
 	if (set_lux() < 0) {
@@ -623,6 +650,13 @@ static void h_config(struct req *r)
 	if (!form_get((char *)body, "warn_tone", v, sizeof(v)) &&
 	    strlen(v) < sizeof(cfg.warn_tone) && siren_find(v) >= 0)
 		strcpy(cfg.warn_tone, v);
+	if (!form_get((char *)body, "wk_tone", v, sizeof(v)) &&
+	    strlen(v) < sizeof(cfg.wk_tone) && siren_find(v) >= 0)
+		strcpy(cfg.wk_tone, v);
+	if (!form_get((char *)body, "ntp", v, sizeof(v)) && strcmp(v, cfg.ntp)) {
+		strcpy(cfg.ntp, v);
+		clock_server();
+	}
 	for (i = 0; i < UPD_N; i++)
 		if (!form_get((char *)body, link[i].key, url, sizeof(url)) &&
 		    strcmp(url, link[i].to)) {
@@ -636,6 +670,8 @@ static void h_config(struct req *r)
 	if (relist)
 		ha_tones_changed();	/* the entity comes or goes */
 	cfg_save();
+	if (!form_get((char *)body, "wk_time", v, sizeof(v)))
+		wake_changed();
 	if (restart) {
 		send_msg(r->fd, 200, 1, "Gespeichert, Neustart ...");
 		restart_note(WHY_CONFIG);
@@ -910,6 +946,9 @@ static void h_test(struct req *r)
 			send_msg(r->fd, 500, 0, "Der Lichtsensor antwortet nicht");
 		else
 			send_resp(r->fd, 200, "application/json", js, n);
+	} else if (!strcmp(r->path, "/test/wake")) {
+		wake_try(form_get(r->query, "on", v, sizeof(v)) || v[0] != '0');
+		send_msg(r->fd, 200, 1, "Wecker");
 	} else if (!strcmp(r->path, "/test/stop")) {
 		siren_stop();
 		ha_state_changed();

@@ -9,7 +9,7 @@ AWS ?= $(FREMD)/amazon-freertos
 KERNEL ?= $(FREMD)/FreeRTOS-Kernel
 LWIP ?= $(FREMD)/lwip
 MQTT ?= $(FREMD)/paho.mqtt.embedded-c
-VERSION ?= 0.9.0
+VERSION ?= 0.9.1
 # updates from the releases of this repo, only with the public key for their signature
 # (tools/signieren.py). The tests have a key of their own.
 REPO ?= steigerbalett/dgnwg02lm-firmware
@@ -40,7 +40,8 @@ endif
 OWN := $(APPSRC) $(APP)/board/dgnwg02lm.c $(wildcard src/*.c) $(if $(EMU),tests/fake_wlan.c)
 K := $(addprefix $(KERNEL)/,tasks.c queue.c list.c timers.c event_groups.c portable/GCC/ARM_CM4F/port.c)
 L := $(wildcard $(LWIP)/src/core/*.c $(LWIP)/src/core/ipv4/*.c $(LWIP)/src/api/*.c) \
-	$(LWIP)/src/netif/ethernet.c $(LWIP)/contrib/ports/freertos/sys_arch.c
+	$(LWIP)/src/netif/ethernet.c $(LWIP)/contrib/ports/freertos/sys_arch.c \
+	$(if $(INITIAL),,$(LWIP)/src/apps/sntp/sntp.c)
 M := $(addprefix $(MQTT)/MQTTPacket/src/,MQTTPacket.c MQTTConnectClient.c MQTTDeserializePublish.c \
 	MQTTSerializePublish.c MQTTSubscribeClient.c)
 S := $(addprefix $(SRC)/, \

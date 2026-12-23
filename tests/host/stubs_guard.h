@@ -8,3 +8,5 @@ static int upd_which = -1; int update_percent(int w) { return w == upd_which ? u
 void update_check(int w) { sprintf(upd_last, "check%d", w); } void update_install(int w) { if (update_url(w)[0] && !update_busy()) { sprintf(upd_last, "inst%d", w); upd_pct = 0; upd_which = w; } } void update_changed(int w) { sprintf(upd_last, "new%d", w); }
 volatile int lux_smooth = 42, lux_adc[2]; static int ring_lit; int led_lit(void) { return ring_lit; } int lux_cal(int raw) { return raw < 0 || !cfg.lux_raw || !cfg.lux_ref ? raw : raw * cfg.lux_ref / cfg.lux_raw; } void cfg_lux(int raw, int ref) { int ok = ref > 0 && raw >= LUX_LOW && raw <= LUX_HIGH; cfg.lux_raw = ok ? raw : 0; cfg.lux_ref = ok ? ref : 0; }
 static int factory; void cfg_factory(void) { factory++; }
+static int wake_try_ = -1, wake_ch, wake_st; void wake_changed(void) { wake_ch++; } void wake_try(int on) { wake_try_ = on; } int wake_state(void) { return wake_st; } uint32_t wake_next(void) { return cfg.wk_on; }
+static int servers; int clock_zone(const char *z) { if (z[0] == 'x') return -1; strcpy(cfg.tz, z); return 0; } void clock_server(void) { servers++; }

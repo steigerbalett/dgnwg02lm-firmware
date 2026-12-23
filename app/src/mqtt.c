@@ -86,25 +86,86 @@ static void dev_block(char *out, int len)
 		 dev_id, dev_id, dev_ip);
 }
 
+static char list[600];		/* choices of an entity, with PUB_LOCK held */
+
+static int choice(int n, const char *s)
+{
+	return n + snprintf(list + n, sizeof(list) - n, "%s\"%s\"",
+			    n ? "," : "", s);
+}
+
+/* The alarm clock, called with PUB_LOCK held. All of it is in one state, and
+ * every setting has a topic of its own. */
+static const struct { const char *type, *key, *name, *more; } wake[] = {
+	{ "switch", "on", "Wecker", "\"ic\":\"mdi:alarm\"," },
+	{ "time", "time", "Weckzeit", "\"ic\":\"mdi:clock-outline\"," },
+	{ "select", "days", "Wecktage", "\"ic\":\"mdi:calendar-week\"," },
+	{ "binary_sensor", "ringing", "Wecker klingelt",
+	  "\"ic\":\"mdi:alarm-bell\"," },
+	{ "select", "tone", "Weckton", "\"ic\":\"mdi:music-note\","
+	  "\"ent_cat\":\"config\"," },
+	{ "number", "volume", "Wecker-Lautst\303\244rke",
+	  "\"ic\":\"mdi:volume-high\",\"ent_cat\":\"config\",\"min\":0,"
+	  "\"max\":100,\"unit_of_meas\":\"%\"," },
+	{ "number", "light", "Wecklicht vorher",
+	  "\"ic\":\"mdi:weather-sunset-up\",\"ent_cat\":\"config\","
+	  "\"min\":0,\"max\":60,\"unit_of_meas\":\"min\"," },
+	{ "number", "snooze", "Schlummern", "\"ic\":\"mdi:alarm-snooze\","
+	  "\"ent_cat\":\"config\",\"min\":0,\"max\":30,"
+	  "\"unit_of_meas\":\"min\"," },
+};
+#define WAKE_N ((int)(sizeof(wake) / sizeof(wake[0])))
+
+static const char *wake_topic(int i)
+{
+	return T("homeassistant/%s/dgw_%s/wake_%s/config", wake[i].type, dev_id,
+		 wake[i].key);
+}
+
+static void publish_wake(const char *dev)
+{
+	char cmd[60];
+	int i, j, n;
+
+	for (i = 0; i < WAKE_N; i++) {
+		n = 0;
+		list[0] = cmd[0] = 0;
+		for (j = 0; !strcmp(wake[i].key, "days") && wake_set_name(j); j++)
+			n = choice(n, wake_set_name(j));
+		for (j = 0; !strcmp(wake[i].key, "tone") && j < TONES; j++)
+			n = choice(n, siren_tones[j].name);
+		for (j = 0; !strcmp(wake[i].key, "tone") && j < SND_SLOTS; j++)
+			if (own_tones[j].samples)
+				n = choice(n, own_tones[j].name);
+		if (strcmp(wake[i].key, "ringing"))
+			snprintf(cmd, sizeof(cmd), "\"cmd_t\":\"dgw/%s/wake/%s\",",
+				 dev_id, wake[i].key);
+		pub_fmt(wake_topic(i), 1, "{\"name\":\"%s\","
+			"\"uniq_id\":\"dgw_%s_wake_%s\",%s%s%s%s%s"
+			"\"stat_t\":\"dgw/%s/wake\","
+			"\"val_tpl\":\"{{value_json.%s}}\",%s}", wake[i].name,
+			dev_id, wake[i].key, wake[i].more, cmd,
+			n ? "\"options\":[" : "", list, n ? "]," : "", dev_id,
+			wake[i].key, dev);
+	}
+}
+
 /* the siren with its tones, called with PUB_LOCK held */
 static void publish_siren(const char *dev)
 {
-	static char tones[TONES * 15 + SND_SLOTS * (SND_NAME + 3)];
 	int i, n = 0;
 
 	for (i = 0; i < TONES; i++)
-		n += snprintf(tones + n, sizeof(tones) - n, "%s\"%s\"",
-			      i ? "," : "", siren_tones[i].key);
+		n = choice(n, siren_tones[i].key);
 	for (i = 0; i < SND_SLOTS; i++)
 		if (own_tones[i].samples)
-			n += snprintf(tones + n, sizeof(tones) - n, ",\"%s\"",
-				      own_tones[i].name);
+			n = choice(n, own_tones[i].name);
 	pub_fmt(T("homeassistant/siren/dgw_%s/siren/config", dev_id), 1,
 		"{\"name\":\"Sirene\",\"uniq_id\":\"dgw_%s_siren\","
 		"\"cmd_t\":\"dgw/%s/siren/set\",\"stat_t\":\"dgw/%s/siren/state\","
 		"\"available_tones\":[%s],\"support_duration\":true,"
 		"\"support_volume_set\":true,%s}",
-		dev_id, dev_id, dev_id, tones, dev);
+		dev_id, dev_id, dev_id, list, dev);
 }
 
 /* switched off in Home Assistant until somebody wants them */
@@ -176,6 +237,7 @@ void mqtt_tones_changed(void)
 	PUB_LOCK();
 	dev_block(dev, sizeof(dev));
 	publish_siren(dev);
+	publish_wake(dev);
 	publish_update_entity(dev);
 	PUB_UNLOCK();
 }
@@ -201,6 +263,7 @@ static void publish_discovery(void)
 		"\"effect\":true,\"effect_list\":[%s],%s}",
 		dev_id, dev_id, dev_id, fx, dev);
 	publish_siren(dev);
+	publish_wake(dev);
 	pub_fmt(T("homeassistant/sensor/dgw_%s/lux/config", dev_id), 1,
 		"{\"name\":\"Helligkeit\",\"uniq_id\":\"dgw_%s_lux\","
 		"\"dev_cla\":\"illuminance\",\"unit_of_meas\":\"lx\","
@@ -255,6 +318,12 @@ void mqtt_publish_state(void)
 		led_effects[led_state.fx].name);
 	publish(T("dgw/%s/siren/state", dev_id), siren_active() ? "ON" : "OFF", 1);
 	pub_fmt(T("dgw/%s/volume", dev_id), 1, "%d", cfg.volume);
+	pub_fmt(T("dgw/%s/wake", dev_id), 1, "{\"on\":\"%s\","
+		"\"time\":\"%02d:%02d:00\",\"days\":\"%s\",\"ringing\":\"%s\","
+		"\"tone\":\"%s\",\"volume\":%d,\"light\":%d,\"snooze\":%d}",
+		cfg.wk_on ? "ON" : "OFF", cfg.wk_time / 60, cfg.wk_time % 60,
+		wake_days(), wake_state() == WAKE_RING ? "ON" : "OFF",
+		wake_tone(), cfg.wk_vol, cfg.wk_light, cfg.wk_snooze);
 	if (lux_value >= 0)
 		pub_fmt(T("dgw/%s/lux", dev_id), 0, "%d", lux_value);
 	for (i = 0; i < UPD_N; i++) {
@@ -301,14 +370,17 @@ void mqtt_forget(void)
 		"sensor", "reason", "sensor", "zigbee", "sensor", "channel",
 		"binary_sensor", "zigbee", "update", "firmware",
 		"update", "zigbee" };
-	unsigned i;
+	int i;
 
 	if (!connected)
 		return;
 	PUB_LOCK();
-	for (i = 0; i < sizeof(t) / sizeof(t[0]); i += 2)
+	for (i = 0; i < (int)(sizeof(t) / sizeof(t[0])); i += 2)
 		publish(T("homeassistant/%s/dgw_%s/%s/config", t[i], dev_id,
 			  t[i + 1]), "", 1);
+	for (i = 0; i < WAKE_N; i++)
+		publish(wake_topic(i), "", 1);
+	publish(T("dgw/%s/wake", dev_id), "", 1);
 	publish(T("dgw/%s/light/state", dev_id), "", 1);
 	publish(T("dgw/%s/siren/state", dev_id), "", 1);
 	publish(T("dgw/%s/volume", dev_id), "", 1);
@@ -443,6 +515,8 @@ static void on_message(char *t, char *msg)
 		int v = atoi(msg);
 		if (v >= 0 && v <= 100)
 			cfg_set_volume(v);
+	} else if (!strncmp(t, "wake/", 5)) {
+		wake_set(t + 5, msg);
 	} else if (!strcmp(t, "cmd")) {
 		if (!strcmp(msg, "restart")) {
 			restart_note(WHY_BUTTON);
@@ -525,11 +599,12 @@ static int do_connect(void)
 		goto fail;
 	}
 	{
-		static char t1[40], t2[40], t3[40], t4[40], t5[40];
-		MQTTString f[6] = { MQTTString_initializer, MQTTString_initializer,
+		static char t1[40], t2[40], t3[40], t4[40], t5[40], t6[40];
+		MQTTString f[7] = { MQTTString_initializer, MQTTString_initializer,
 				    MQTTString_initializer, MQTTString_initializer,
-				    MQTTString_initializer, MQTTString_initializer };
-		int q[6] = { 0, 0, 0, 0, 0, 0 };
+				    MQTTString_initializer, MQTTString_initializer,
+				    MQTTString_initializer };
+		int q[7] = { 0 };
 		snprintf(t1, sizeof(t1), "dgw/%s/light/set", dev_id);
 		snprintf(t2, sizeof(t2), "dgw/%s/siren/set", dev_id);
 		snprintf(t3, sizeof(t3), "dgw/%s/cmd", dev_id);
@@ -541,8 +616,10 @@ static int do_connect(void)
 		f[4].cstring = "homeassistant/status";
 		snprintf(t5, sizeof(t5), "dgw/%s/signal", dev_id);
 		f[5].cstring = t5;
+		snprintf(t6, sizeof(t6), "dgw/%s/wake/+", dev_id);
+		f[6].cstring = t6;
 		len = MQTTSerialize_subscribe(txbuf, sizeof(txbuf), 0, pkt_id++,
-					      6, f, q);
+					      7, f, q);
 		if (len <= 0 || sock_write(txbuf, len) < 0)
 			goto fail;
 	}

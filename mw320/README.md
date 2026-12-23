@@ -48,9 +48,9 @@ Das ist unsere Lesart der Lizenzen, keine Rechtsberatung.
 
 ```sh
 make -j4 EMU=1 && make -j4 EMU=1 INITIAL=1
-sudo tests/alle.sh                                  # alles, etwa 6 Minuten. Oder einzeln:
+sudo tests/alle.sh                                  # alles, etwa 10 Minuten. Oder einzeln:
 sudo python3 tests/test_firmware.py out einrichten       # zuerst
-sudo python3 tests/test_firmware.py out ha               # auch zigbee, zigbee_ha, update, rueckfall, wlan, initial, gross, gross_b, dauer
+sudo python3 tests/test_firmware.py out ha               # auch wecker, github, zigbee, zigbee_ha, update, rueckfall, wlan, initial, gross, gross_b, dauer
 sudo python3 tests/test_diagnose.py out
 sudo python3 tests/test_early.py out                # macht den Start an 11 Stellen kaputt
 ```

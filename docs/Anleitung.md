@@ -98,7 +98,7 @@ Das Gateway öffnet das WLAN `DGNWG02LM-xxxx`, wenn es keine WLAN-Daten hat oder
 2. In Home Assistant erscheint das Gateway unter **Einstellungen > Geräte & Dienste** als ESPHome-Gerät. Hinzufügen und bestätigen, ein Schlüssel ist nicht nötig. Erscheint es nicht: **Integration hinzufügen > ESPHome**, IP-Adresse und Port `6053`.
 3. Home Assistant vergibt danach von selbst einen Schlüssel, ab dann ist die Verbindung verschlüsselt.
 
-Es gibt Licht, Lautsprecher, Ton, Sirene, Helligkeit, Taster und Neustart. Zuerst deaktiviert sind WLAN-Signal, Laufzeit, WLAN-Abbrüche, letzter Neustart, Zigbee-Firmware, Zigbee-Netz und Zigbee-Kanal. Sie lassen sich dort einzeln einschalten.
+Es gibt Licht, Lautsprecher, Ton, Sirene, Helligkeit, Taster, Neustart und den [Wecker](#wecker). Zuerst deaktiviert sind WLAN-Signal, Laufzeit, WLAN-Abbrüche, letzter Neustart, Zigbee-Firmware, Zigbee-Netz und Zigbee-Kanal. Sie lassen sich dort einzeln einschalten.
 
 ```yaml
 # Ansage
@@ -137,12 +137,44 @@ data:
 
 Die Entitäts-IDs können bei dir anders heißen.
 
+### Wecker
+
+Der Ring wird langsam hell wie bei einem Sonnenaufgang, dann erklingt der Ton und wird in der ersten Minute lauter. Gestellt wird der Wecker in Home Assistant oder in der Weboberfläche unter **Wecker**. Dort lässt er sich auch ausprobieren.
+
+| In Home Assistant | Bedeutung |
+|---|---|
+| Wecker | ein und aus. Ausschalten beendet ihn auch, während er klingelt |
+| Weckzeit | Stunde und Minute |
+| Wecktage | Einmal, Täglich, Montag bis Freitag, Samstag und Sonntag. "Eigene Tage" steht dort, wenn du in der Weboberfläche andere gewählt hast |
+| Wecker klingelt | für Automationen, zum Beispiel für die Rollläden |
+| Weckton | alle Töne, auch eigene |
+| Wecker-Lautstärke | gilt auch nachts, der Nachtmodus dämpft sie nicht |
+| Wecklicht vorher | so viele Minuten vor der Weckzeit beginnt das Licht, 0 = erst mit dem Ton |
+| Schlummern | 0 = ein Druck auf die Taste beendet den Wecker. Sonst klingelt er nach so vielen Minuten noch einmal, ein zweiter Druck beendet ihn |
+
+Ohne Tastendruck hört er nach 10 Minuten auf. "Einmal" schaltet sich danach von selbst aus.
+
+Das Gateway weckt selbst, auch wenn WLAN oder Home Assistant gerade fehlen. **Nach einem Stromausfall kennt es die Uhrzeit nicht mehr** und holt sie von Home Assistant, sonst nach 2 Minuten von einem Zeitserver im Internet. Erst dann kann es wieder wecken. Bis zu 5 Minuten nach der Weckzeit holt es den Wecker nach. Verlass dich bei wichtigen Terminen nicht nur auf diesen Wecker.
+
+```yaml
+# morgen früh um 6:30 Uhr wecken
+action: time.set_value
+target:
+  entity_id: time.xiaomi_gateway_2_weckzeit
+data:
+  time: "06:30:00"
+```
+
+Über MQTT braucht die Weckzeit Home Assistant ab 2026.5. Mit älteren Fassungen stellst du sie in der Weboberfläche. Die Uhrzeit kommt dann immer vom Zeitserver, Server und Zeitzone stehen unter **Einstellungen > Uhrzeit**.
+
 ### Taster
 
 Unter **Einstellungen > Taster** legst du fest, was das Gateway selbst macht, auch wenn Home Assistant nicht läuft:
 
 - Ein Druck beendet einen laufenden Alarmton. Das ist von Anfang an eingeschaltet. Diesen Druck meldet das Gateway nicht.
 - Ein kurzer Druck schaltet das Licht. Das ist zuerst ausgeschaltet.
+
+Klingelt der Wecker, gehört der Druck immer ihm.
 
 ### Helligkeit in Lux
 
@@ -200,6 +232,7 @@ Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
 - Die Werte in Lux sind noch ungenau, siehe [Helligkeit in Lux](#helligkeit-in-lux).
 - Weboberfläche und MQTT sind nicht verschlüsselt. Setze ein Web-Passwort: Wer in die Weboberfläche kommt, kann auch eine Firmware ohne Unterschrift einspielen.
 - Der Zigbee-Chip kann nur Router, nicht Koordinator.
+- Das Gateway hat keine Uhr, die ohne Strom weiterläuft, siehe [Wecker](#wecker).
 - Ein Mikrofon ist nicht eingebaut.
 
 ## 12. Fehlersuche
@@ -213,6 +246,7 @@ Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
 | Home Assistant fragt nach einem Schlüssel | Dialog schließen, ESPHome von Hand mit IP-Adresse und Port 6053 hinzufügen. Ist der Schlüssel verloren: **Einstellungen > Schlüssel löschen** |
 | Update: "github.com ist nicht erreichbar" oder "Name github.com nicht gefunden" | Das Gateway braucht dafür Internet. Im Router prüfen, ob es gesperrt ist (Kindersicherung) |
 | Update: "Die Unterschrift der Firmware ist falsch" | Noch einmal versuchen. Bleibt es dabei, nicht installieren und im Repo ein Issue öffnen |
+| Der Wecker klingelt nicht | Steht in der Übersicht die richtige Uhrzeit? Wenn nicht, erreicht das Gateway weder Home Assistant noch den Zeitserver. Unter **Einstellungen > Uhrzeit** geht auch dein Router, zum Beispiel `fritz.box` |
 | Keine Sprachausgabe | interne URL und TLS-Profil in Home Assistant prüfen, siehe [Home Assistant](#8-home-assistant) |
 | Zigbee-Zustand "meldet sein Netz aber nicht" | Router-Firmware ist älter als 26.10.0.1, neu bauen und flashen |
 | Zigbee-Firmware "neuer ist ..." | Router-Firmware neu bauen und flashen, ohne "Zigbee-Netz löschen". Das ist nicht dringend, solange der Router läuft |

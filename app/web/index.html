@@ -32,6 +32,7 @@ dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tab
 .row+.row,.field+.row{margin-top:14px}
 button.b,label.b{font:inherit;font-weight:600;cursor:pointer;min-height:44px;padding:9px 18px;border-radius:9px;border:1px solid var(--acc);background:none;color:var(--acc);display:inline-flex;align-items:center}
 button.p{background:var(--acc);color:var(--on)}
+.days{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;max-width:440px}.days label{position:relative}.field .days span{display:grid;place-items:center;margin:0;min-height:44px;border:1px solid var(--shade);border-radius:9px;cursor:pointer}.field .days input:checked+span{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}.days input:focus-visible+span{outline:3px solid var(--acc);outline-offset:2px}
 .fx button[aria-pressed=true]{background:var(--acc);color:var(--on)}.fx .b{font-weight:550}
 button.d{border-color:var(--bad);color:var(--bad)}
 button:disabled{opacity:.45;cursor:default}
@@ -40,8 +41,8 @@ input[type=file]:focus-visible+label{outline:3px solid var(--acc);outline-offset
 .field{display:block;margin:0 0 14px}
 .field span{display:block;margin-bottom:4px;font-weight:550}
 .field small,.hint{color:var(--soft);font-size:14px}
-input[type=text],input[type=password],input[type=number],select{font:inherit;width:100%;min-height:44px;padding:8px 12px;border-radius:9px;border:1px solid var(--shade);background:var(--field);color:var(--ink)}
-@media(prefers-color-scheme:dark){input[type=text],input[type=password],input[type=number],select{border-color:#465552}}
+input[type=text],input[type=password],input[type=number],input[type=time],select{font:inherit;width:100%;min-height:44px;padding:8px 12px;border-radius:9px;border:1px solid var(--shade);background:var(--field);color:var(--ink)}
+@media(prefers-color-scheme:dark){input[type=text],input[type=password],input[type=number],input[type=time],select{border-color:#465552}}
 input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
 input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--acc);margin:0;flex:none}
 .check{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;cursor:pointer}
@@ -77,6 +78,7 @@ pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);bo
 <nav><div role="tablist" id="tabs">
 <button role="tab" data-t="home">Übersicht</button>
 <button role="tab" data-t="light">Licht &amp; Ton</button>
+<button role="tab" data-t="wake">Wecker</button>
 <button role="tab" data-t="zig">Zigbee</button>
 <button role="tab" data-t="set">Einstellungen</button>
 <button role="tab" data-t="sys">System</button>
@@ -96,6 +98,7 @@ pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);bo
 <dt>Laufzeit</dt><dd id="s_up">–</dd>
 <dt>Letzter Neustart</dt><dd id="s_why">–</dd>
 <dt>Uhrzeit</dt><dd id="s_time">–</dd>
+<dt>Wecker</dt><dd id="s_wake">–</dd>
 <dt>Zigbee-Chip</dt><dd id="s_jn">–</dd>
 <dt>Zigbee-Firmware</dt><dd id="s_jv">–</dd>
 <dt>Firmware</dt><dd id="s_version">–</dd>
@@ -124,6 +127,20 @@ pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);bo
 <div class="row"><button class="b p" id="sndup" disabled>Hochladen</button></div>
 <progress id="sndp" max="100" value="0" hidden></progress><p class="state" id="sndst" role="status"></p>
 </section>
+</div>
+
+<div id="t_wake" hidden>
+<section><h2>Wecker</h2><p>Der Ring wird langsam hell wie bei einem Sonnenaufgang, dann erklingt der Ton und wird in der ersten Minute lauter. Das Gateway weckt selbst, auch wenn WLAN oder Home Assistant gerade fehlen.</p>
+<p>Nächster Termin: <b id="wnext">–</b></p>
+<form id="fk"><label class="check"><input type="checkbox" name="wk_on"><span>Wecker eingeschaltet</span></label>
+<label class="field"><span>Weckzeit</span><input type="time" id="wktime" required></label>
+<div class="field"><span id="wkdl">Tage</span><div class="days" id="wkdays" role="group" aria-labelledby="wkdl"></div><small id="wkonce"></small></div>
+<div class="pair"><label class="field"><span>Ton</span><select name="wk_tone" id="wktone"></select></label>
+<label class="field"><span>Lautstärke (%)</span><input type="number" name="wk_vol" min="0" max="100" required></label></div>
+<div class="pair"><label class="field"><span>Licht vorher (min)</span><input type="number" name="wk_light" min="0" max="60" required></label>
+<label class="field"><span>Schlummern (min)</span><input type="number" name="wk_snooze" min="0" max="30" required></label></div>
+<p class="hint">Mit 0 beim Schlummern beendet ein Druck auf die Taste den Wecker. Sonst klingelt er nach dieser Zeit noch einmal, erst ein zweiter Druck beendet ihn. Ohne Druck hört er nach 10 Minuten auf.</p>
+<div class="row"><button class="b p">Speichern</button><button type="button" class="b" id="wktry">Ausprobieren</button><button type="button" class="b" id="wkend" hidden>Wecker beenden</button></div></form></section>
 </div>
 
 <div id="t_zig" hidden>
@@ -187,6 +204,10 @@ pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);bo
 <div class="pair"><label class="field"><span>Ton</span><select name="warn_tone" id="wtone"></select></label>
 <label class="field"><span>Dauer (s, 0 = nur Licht)</span><input type="number" name="warn_sec" min="0" max="600" required></label></div>
 <button class="b p">Speichern</button></form></section>
+<section><h2>Uhrzeit</h2><p id="clkt"></p>
+<form id="fz" autocomplete="off"><label class="field"><span>Zeitserver</span><input type="text" name="ntp" maxlength="63" placeholder="pool.ntp.org" autocapitalize="off" spellcheck="false"><small>Leer lassen für pool.ntp.org. Es geht auch dein Router, zum Beispiel fritz.box.</small></label>
+<label class="field" id="tzl"><span>Zeitzone</span><input type="text" name="tz" maxlength="63" placeholder="CET-1CEST,M3.5.0,M10.5.0/3" autocapitalize="off" spellcheck="false"><small>Leer lassen für Deutschland, Österreich und die Schweiz. Für andere Länder in der Schreibweise von POSIX.</small></label>
+<button class="b p">Speichern</button></form></section>
 <section><h2>Name im Netzwerk</h2><p>Unter diesem Namen steht das Gateway im Router. Mit direkter Verbindung zu Home Assistant ist es auch unter <b id="hloc"></b> erreichbar. Speichern startet das Gateway neu.</p>
 <form id="fh" autocomplete="off"><label class="field"><span>Hostname</span><input type="text" name="hostname" maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Buchstaben ohne Umlaute, Ziffern und Bindestriche, am Anfang und Ende kein Bindestrich" autocapitalize="off" spellcheck="false"><small>Leer lassen für <b id="hdef"></b></small></label>
 <button class="b p">Speichern</button></form></section>
@@ -249,7 +270,7 @@ function bank(b){const m=/aktiv 0x([0-9a-f]+)/.exec(b);return m?'Bank '+(m[1]=='
 const upurl=s=>[s.cfg.upd_url||(s.repo&&s.cfg.upd_git?'GitHub':''),s.cfg.upd_zb];
 function show(s){st=s;stAt=Date.now();
 const dir=s.cfg.ha_direct,up=dir?s.api:s.mqtt;$('sub').textContent=up?(dir?'Mit Home Assistant verbunden':'Mit dem MQTT-Server verbunden'):dir?'Wartet auf Home Assistant':s.cfg.mqtt_host?'MQTT-Server nicht erreichbar':'MQTT ist noch nicht eingerichtet';
-put('s_ha',(up?'verbunden':'nicht verbunden')+(dir?', direkt'+(up?s.enc?', verschlüsselt':', unverschlüsselt':''):', MQTT'),up?'good':'bad');put('s_tts',s.net?'läuft':s.tts=='ok'?'zuletzt ohne Fehler':s.tts,/^Fehler/.test(s.tts)?'bad':'');$('s_tts').hidden=$('s_ttsl').hidden=!dir;$('hip').textContent=s.ip;put('s_lux',s.lux<0?'–':(s.raw>=5150?'mehr als ':'')+s.lux+' lx');put('s_ip',s.ip);put('s_host',s.host);put('s_up',dur(s.uptime));put('s_why',s.start);put('s_time',s.time||'nicht bekannt, kommt von Home Assistant');put('s_wl',(s.rssi?s.rssi+' dBm, '+(s.rssi>-60?'sehr gut':s.rssi>-70?'gut':s.rssi>-80?'schwach':'sehr schwach'):'–')+(s.losses?', '+s.losses+(s.losses==1?' Abbruch':' Abbrüche'):''));
+put('s_ha',(up?'verbunden':'nicht verbunden')+(dir?', direkt'+(up?s.enc?', verschlüsselt':', unverschlüsselt':''):', MQTT'),up?'good':'bad');put('s_tts',s.net?'läuft':s.tts=='ok'?'zuletzt ohne Fehler':s.tts,/^Fehler/.test(s.tts)?'bad':'');$('s_tts').hidden=$('s_ttsl').hidden=!dir;$('hip').textContent=s.ip;put('s_lux',s.lux<0?'–':(s.raw>=5150?'mehr als ':'')+s.lux+' lx');put('s_ip',s.ip);put('s_host',s.host);put('s_up',dur(s.uptime));put('s_why',s.start);put('s_time',s.time?clk(s.time):'noch nicht bekannt');put('s_wl',(s.rssi?s.rssi+' dBm, '+(s.rssi>-60?'sehr gut':s.rssi>-70?'gut':s.rssi>-80?'schwach':'sehr schwach'):'–')+(s.losses?', '+s.losses+(s.losses==1?' Abbruch':' Abbrüche'):''));
 $('lraw').textContent=s.raw<0?'–':s.raw;$('lclr').hidden=!s.cfg.lux_ref;$('luxt').textContent=s.cfg.lux_ref?'Abgeglichen: Rohwert '+s.cfg.lux_raw+' entspricht '+s.cfg.lux_ref+' lx. Für einen neuen Abgleich miss wieder direkt am Gateway.':'Die Werte sind vorläufig, sie beruhen erst auf wenigen Messungen. Bei Tageslicht zeigt das Gateway zu viel an. Weicht dein Luxmeter ab, dann miss direkt am Gateway bei ausgeschaltetem Ring und trag den Wert ein. Der Rohwert muss dabei zwischen 250 und 4000 liegen.';
 $('nlux').textContent=s.lux<0?'–':s.lux+' lx'+(s.dark?' (Nachtmodus ist aktiv)':'');$('warnn').hidden=!s.warning;$('warnn').textContent=['','Warnung: Das WLAN bricht immer wieder ab. Vielleicht stört es jemand.','Warnung: Das WLAN war weg.','Warnung: Home Assistant ist nicht erreichbar.'][s.warning]||'';
 {const inst=s.upd.some(u=>u.pct>=0),url=upurl(s);$('gitl').hidden=$('gito').hidden=!s.repo;$('unew').hidden=!s.notes||inst;if(s.notes)$('unew').href=s.notes;$('uchk').disabled=inst||!(url[0]||url[1]);s.upd.forEach((u,i)=>{$('ust'+i).textContent=!url[i]?'':UN[i]+': '+(u.pct>=0?'Installiere, '+u.pct+' % ...':u.msg);const b=$('uins'+i);b.hidden=!u.new||inst;b.textContent=UN[i]+' '+u.ver+' installieren'})}
@@ -263,7 +284,8 @@ const l=s.led,d=$('dev');d.classList.toggle('rb',!!(l.on&&l.rainbow));d.style.se
 for(const b of $('fxs').children)b.setAttribute('aria-pressed',b.dataset.fx==l.fx);
 for(const b of $('sws').querySelectorAll('.sw'))b.setAttribute('aria-pressed',b.dataset.c?!l.rainbow&&b.dataset.c==hex(l.r)+hex(l.g)+hex(l.b):!!l.rainbow);
 if(document.activeElement!=$('col')&&(l.r||l.g||l.b))$('col').value='#'+hex(l.r)+hex(l.g)+hex(l.b);if(document.activeElement!=$('bri'))$('bri').value=l.bri;
-if(!filled){filled=1;const f=$('fm');for(const k of['mqtt_host','mqtt_port','mqtt_user'])f[k].value=s.cfg[k];f.ha_direct.value=dir?'1':'0';way();for(const i of['fh','fn','fa','fs','fu','fb'])for(const e of $(i).elements)if(e.name)e.type=='checkbox'?e.checked=!!s.cfg[e.name]:e.value=s.cfg[e.name];wt();$('vol').value=s.cfg.volume;$('volv').textContent=s.cfg.volume+' %'}}
+wkShow(s);$('tzl').hidden=!!dir;$('clkt').textContent=dir?'Uhrzeit und Zeitzone kommen von Home Assistant. Antwortet es nach dem Start 2 Minuten lang nicht, fragt das Gateway den Zeitserver.':'Mit MQTT fragt das Gateway einen Zeitserver nach der Uhrzeit.';
+if(!filled){filled=1;const f=$('fm');for(const k of['mqtt_host','mqtt_port','mqtt_user'])f[k].value=s.cfg[k];f.ha_direct.value=dir?'1':'0';way();for(const i of['fh','fn','fa','fs','fu','fb','fz'])for(const e of $(i).elements)if(e.name)e.type=='checkbox'?e.checked=!!s.cfg[e.name]:e.value=s.cfg[e.name];wt();$('vol').value=s.cfg.volume;$('volv').textContent=s.cfg.volume+' %'}}
 async function load(){if(polling)return;polling=1;try{const r=await req('/status',{},8000);if(r.ok)show(r.json())}catch(e){$('sub').textContent='Gateway nicht erreichbar'}polling=0}
 load();setInterval(()=>{if(!busy&&!document.hidden)load()},5000);
 
@@ -281,8 +303,20 @@ function way(){const d=$('fm').ha_direct.value=='1';$('mq').hidden=d;$('hadd').h
 $('fm').onchange=way;
 $('fm').onsubmit=async e=>{e.preventDefault();const f=e.target;if(st&&!st.cfg.ha_direct&&st.cfg.mqtt_host&&f.ha_direct.value=='1'&&!await ask('Direkt verbinden?','Das Gateway verschwindet aus MQTT und kommt als ESPHome-Gerät neu dazu. Automationen mit seinen bisherigen Entitäten musst du anpassen.','Umstellen'))return;cfg(new FormData(f));f.mqtt_pass.value='';f.mqtt_pass_clear.checked=false};
 // the forms of the new functions: every value is sent, also a box that is off
-for(const i of['fh','fn','fa','fs','fu','fb'])$(i).onsubmit=e=>{e.preventDefault();const o={};for(const x of e.target.elements)if(x.name)o[x.name]=x.type=='checkbox'?+x.checked:x.value.trim();cfg(o)};
-function wt(){const w=$('wtone');if(!tones||!st)return;w.replaceChildren(...tones.own.map(o=>new Option(o.name,o.name)),...tones.tones.map(o=>new Option(o.name,o.key)));w.value=st.cfg.warn_tone;if(!w.value)w.value='alarm'}
+for(const i of['fh','fn','fa','fs','fu','fb','fz'])$(i).onsubmit=e=>{e.preventDefault();const o={};for(const x of e.target.elements)if(x.name)o[x.name]=x.type=='checkbox'?+x.checked:x.value.trim();cfg(o)};
+function wt(){if(!tones||!st)return;for(const[i,v,d]of[['wtone',st.cfg.warn_tone,'alarm'],['wktone',st.cfg.wk_tone,'clock']]){const w=$(i);w.replaceChildren(...tones.own.map(o=>new Option(o.name,o.name)),...tones.tones.map(o=>new Option(o.name,o.key)));w.value=v;if(!w.value)w.value=d}}
+// ---- alarm clock. Home Assistant can change it at any time: the form follows, unless somebody is just filling it in
+let wkHad='',wkEdit=0;const DAY=['So','Mo','Di','Mi','Do','Fr','Sa'];
+const clk=t=>{const[d,h]=t.split(' '),[y,m,a]=d.split('-');return DAY[new Date(Date.UTC(y,m-1,a)).getUTCDay()]+', '+a+'.'+m+'.'+y+', '+h+' Uhr'};
+for(const i of[1,2,3,4,5,6,0]){const l=document.createElement('label');l.innerHTML='<input class="vh" type="checkbox" value="'+i+'"><span>'+DAY[i]+'</span>';$('wkdays').append(l)}
+const wkDays=()=>[...$('wkdays').querySelectorAll('input')].reduce((n,x)=>n|(x.checked?1<<x.value:0),0);
+function wkOnce(){$('wkonce').textContent=wkDays()?'':'Ohne Tag klingelt der Wecker nur einmal und schaltet sich danach aus.'}
+function wkShow(s){const c=s.cfg,f=$('fk'),had=JSON.stringify(Object.entries(c).filter(x=>/^wk_/.test(x[0]))),t=['','Licht läuft','klingelt','schlummert'][s.wake],n=s.next?clk(s.next):!c.wk_on?'ausgeschaltet':!s.time?'die Uhrzeit ist noch nicht bekannt':'–';
+put('s_wake',t||n);$('wnext').textContent=n+(t?' (Wecker '+t+')':'');$('wkend').hidden=s.wake<2;$('wktry').hidden=s.wake>1;
+if(had==wkHad||wkEdit)return;wkHad=had;for(const k of['wk_vol','wk_light','wk_snooze'])f[k].value=c[k];f.wk_on.checked=!!c.wk_on;$('wktime').value=String(c.wk_time/60|0).padStart(2,'0')+':'+String(c.wk_time%60).padStart(2,'0');for(const x of $('wkdays').querySelectorAll('input'))x.checked=!!(c.wk_days>>x.value&1);wkOnce();wt()}
+$('fk').oninput=()=>{wkEdit=1;wkOnce()};
+$('fk').onsubmit=async e=>{e.preventDefault();const f=e.target,[h,m]=$('wktime').value.split(':'),o={wk_on:+f.wk_on.checked,wk_time:h*60+ +m,wk_days:wkDays()};for(const k of['wk_tone','wk_vol','wk_light','wk_snooze'])o[k]=f[k].value;if(await cfg(o)){wkEdit=0;wkHad=''}};
+for(const[i,n]of[['wktry',1],['wkend',0]])$(i).onclick=async()=>{if(await act('/test/wake?on='+n,null,1)){await wait(1300);load()}};
 $('uchk').onclick=async()=>{let ok=0;for(const i of[0,1])if(upurl(st)[i])ok=await act('/update/check?what='+['gw','zigbee'][i]);if(ok)for(let i=0;i<4;i++){await wait(4000);load()}};
 for(const w of[0,1])$('uins'+w).onclick=async()=>{if(!await ask('Update installieren?',w?'Das Gateway lädt die Datei und schreibt sie in den Zigbee-Chip. Das dauert ein bis zwei Minuten, so lange ist der Router aus. Sein Netz behält er. Währenddessen nicht vom Strom trennen.':'Das Gateway lädt die Datei, prüft sie und startet neu. Währenddessen nicht vom Strom trennen.','Installieren'))return;const s=$('ust'+w);if(!await act('/update/install?what='+['gw','zigbee'][w],null,1))return;lock(1);
 for(;;){await wait(2000);let r=null;try{r=(await req('/status',{},5000)).json()}catch(e){}if(!r)continue;show(r);const p=r.upd[w].pct;if(p>=100&&!w){back(s,'Update fertig.');return}if(p<0){lock(0);if(r.uptime<60)location.reload();if(w)zwait();return}}};

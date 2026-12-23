@@ -37,8 +37,10 @@ enum {
 	M_S_BINARY = 21, M_S_LIGHT = 24, M_S_SENSOR, M_S_SWITCH, M_S_TEXT,
 	M_C_LIGHT = 32, M_C_SWITCH, M_TIME = 36, M_TIME_R,
 	M_L_ACTION = 41, M_C_ACTION,
-	M_L_SELECT = 52, M_S_SELECT, M_C_SELECT,
+	M_L_NUMBER = 49, M_S_NUMBER, M_C_NUMBER,
+	M_L_SELECT, M_S_SELECT, M_C_SELECT,
 	M_L_BUTTON = 61, M_C_BUTTON, M_L_MEDIA, M_S_MEDIA, M_C_MEDIA,
+	M_L_TIME = 103, M_S_TIME, M_C_TIME,
 	M_L_EVENT = 107, M_S_EVENT,
 	M_L_UPDATE = 116, M_S_UPDATE, M_C_UPDATE,
 	M_SET_KEY = 124, M_SET_KEY_R
@@ -47,7 +49,9 @@ enum {
 /* keys of the entities, any number but 0 */
 enum { K_LIGHT = 1, K_MEDIA, K_TONE, K_SIREN, K_LUX, K_BUTTON, K_RESTART,
 	K_ACTION, K_SIGNAL, K_RSSI, K_UPTIME, K_LOSSES, K_REASON, K_UPDATE,
-	K_ZIGBEE, K_ZB_NET, K_ZB_CHANNEL, K_ZB_UPDATE };
+	K_ZIGBEE, K_ZB_NET, K_ZB_CHANNEL, K_ZB_UPDATE,
+	K_WAKE, K_WAKE_TIME, K_WAKE_DAYS, K_WAKE_TONE, K_WAKE_VOL,
+	K_WAKE_LIGHT, K_WAKE_SNOOZE, K_RINGING };
 
 static struct client {
 	int fd;			/* -1 = free */
@@ -316,6 +320,66 @@ static void list_diag(struct client *c, uint32_t key, const char *id,
 	end(c, M_L_SENSOR);
 }
 
+/* the tones as a choice */
+static void list_tones(struct client *c, uint32_t key, const char *id,
+		       const char *name, int category)
+{
+	int i;
+
+	info(key, id, name);
+	w_str(5, "mdi:music-note");
+	for (i = 0; i < TONES; i++)
+		w_str(6, siren_tones[i].name);
+	for (i = 0; i < SND_SLOTS; i++)
+		if (own_tones[i].samples)
+			w_str(6, own_tones[i].name);
+	w_int(8, category);
+	end(c, M_L_SELECT);
+}
+
+static void list_number(struct client *c, uint32_t key, const char *id,
+			const char *name, const char *icon, const char *unit,
+			int max)
+{
+	info(key, id, name);
+	w_str(5, icon);
+	w_float(6, 0);
+	w_float(7, max);
+	w_float(8, 1);
+	w_int(10, 1);		/* setting */
+	w_str(11, unit);
+	end(c, M_L_NUMBER);
+}
+
+/* the alarm clock */
+static void list_wake(struct client *c)
+{
+	const char *s;
+	int i;
+
+	info(K_WAKE, "wecker", "Wecker");
+	w_str(5, "mdi:alarm");
+	end(c, M_L_SWITCH);
+	info(K_WAKE_TIME, "weckzeit", "Weckzeit");
+	w_str(5, "mdi:clock-outline");
+	end(c, M_L_TIME);
+	info(K_WAKE_DAYS, "wecktage", "Wecktage");
+	w_str(5, "mdi:calendar-week");
+	for (i = 0; (s = wake_set_name(i)); i++)
+		w_str(6, s);
+	end(c, M_L_SELECT);
+	info(K_RINGING, "wecker_klingelt", "Wecker klingelt");
+	w_str(8, "mdi:alarm-bell");
+	end(c, M_L_BINARY);
+	list_tones(c, K_WAKE_TONE, "weckton", "Weckton", 1);
+	list_number(c, K_WAKE_VOL, "wecker_lautstaerke",
+		    "Wecker-Lautst\303\244rke", "mdi:volume-high", "%", 100);
+	list_number(c, K_WAKE_LIGHT, "wecklicht", "Wecklicht vorher",
+		    "mdi:weather-sunset-up", "min", WAKE_LIGHT);
+	list_number(c, K_WAKE_SNOOZE, "schlummern", "Schlummern",
+		    "mdi:alarm-snooze", "min", WAKE_SNOOZE);
+}
+
 static void send_list(struct client *c)
 {
 	int i;
@@ -345,18 +409,13 @@ static void send_list(struct client *c)
 	w_int(11, 1 << 9 | 1 << 17 | 1 << 12 | 1 << 2 | 1 << 20);
 	end(c, M_L_MEDIA);
 
-	info(K_TONE, "ton", "Ton");
-	w_str(5, "mdi:music-note");
-	for (i = 0; i < TONES; i++)
-		w_str(6, siren_tones[i].name);
-	for (i = 0; i < SND_SLOTS; i++)
-		if (own_tones[i].samples)
-			w_str(6, own_tones[i].name);
-	end(c, M_L_SELECT);
+	list_tones(c, K_TONE, "ton", "Ton", 0);
 
 	info(K_SIREN, "sirene", "Sirene");
 	w_str(5, "mdi:bullhorn");
 	end(c, M_L_SWITCH);
+
+	list_wake(c);
 
 	info(K_LUX, "helligkeit", "Helligkeit");
 	w_str(6, "lx");
@@ -517,6 +576,46 @@ static void send_update(struct client *c, int what)
 	end(c, M_S_UPDATE);
 }
 
+static void send_text(struct client *c, uint32_t key, const char *s, int type)
+{
+	begin();
+	w_fix(1, key);
+	w_str(2, s);
+	end(c, type);
+}
+
+static void send_bool(struct client *c, uint32_t key, int on, int type)
+{
+	begin();
+	w_fix(1, key);
+	w_int(2, on != 0);
+	end(c, type);
+}
+
+static void send_wake(struct client *c)
+{
+	const struct { uint32_t key; int v; } num[] = {
+		{ K_WAKE_VOL, cfg.wk_vol }, { K_WAKE_LIGHT, cfg.wk_light },
+		{ K_WAKE_SNOOZE, cfg.wk_snooze } };
+	int i;
+
+	send_bool(c, K_WAKE, cfg.wk_on, M_S_SWITCH);
+	send_bool(c, K_RINGING, wake_state() == WAKE_RING, M_S_BINARY);
+	begin();
+	w_fix(1, K_WAKE_TIME);
+	w_int(3, cfg.wk_time / 60);
+	w_int(4, cfg.wk_time % 60);
+	end(c, M_S_TIME);
+	send_text(c, K_WAKE_DAYS, wake_days(), M_S_SELECT);
+	send_text(c, K_WAKE_TONE, wake_tone(), M_S_SELECT);
+	for (i = 0; i < 3; i++) {
+		begin();
+		w_fix(1, num[i].key);
+		w_float(2, num[i].v);
+		end(c, M_S_NUMBER);
+	}
+}
+
 static void send_states(struct client *c)
 {
 	int m = led_state.r;
@@ -546,16 +645,9 @@ static void send_states(struct client *c)
 	w_float(3, cfg.volume / 100.0f);
 	end(c, M_S_MEDIA);
 
-	begin();
-	w_fix(1, K_TONE);
-	w_str(2, tone_name());
-	end(c, M_S_SELECT);
-
-	begin();
-	w_fix(1, K_SIREN);
-	w_int(2, siren_active());
-	end(c, M_S_SWITCH);
-
+	send_text(c, K_TONE, tone_name(), M_S_SELECT);
+	send_bool(c, K_SIREN, siren_active(), M_S_SWITCH);
+	send_wake(c);
 	send_update(c, UPD_GW);
 	send_update(c, UPD_ZIGBEE);
 }
@@ -640,14 +732,19 @@ static void cmd_select(const uint8_t *p, const uint8_t *e)
 {
 	struct field f;
 	char name[SND_NAME] = "";
+	uint32_t key = 0;
 	int no;
 
 	while (r_field(&p, e, &f)) {
-		if (f.no == 1 && f.v != K_TONE)
-			return;
+		if (f.no == 1)
+			key = f.v;
 		if (f.no == 2)
 			f_str(&f, name, sizeof(name));
 	}
+	if (key == K_WAKE_DAYS || key == K_WAKE_TONE)
+		wake_set(key == K_WAKE_DAYS ? "days" : "tone", name);
+	if (key != K_TONE)
+		return;
 	no = siren_find(name);
 	if (no < 0)
 		return;
@@ -658,21 +755,64 @@ static void cmd_select(const uint8_t *p, const uint8_t *e)
 		cur_tone = no;
 }
 
-static void cmd_siren(const uint8_t *p, const uint8_t *e)
+static void cmd_switch(const uint8_t *p, const uint8_t *e)
 {
 	struct field f;
+	uint32_t key = 0;
 	int on = 0;
 
 	while (r_field(&p, e, &f)) {
-		if (f.no == 1 && f.v != K_SIREN)
-			return;
+		if (f.no == 1)
+			key = f.v;
 		if (f.no == 2)
 			on = f.v;
 	}
+	if (key == K_WAKE)
+		wake_set("on", on ? "ON" : "OFF");
+	if (key != K_SIREN)
+		return;
 	if (on)
 		siren_start(tone_name(), 0, -1);
 	else if (siren_active())
 		siren_stop();
+}
+
+/* number and time are for the alarm clock */
+static void cmd_number(const uint8_t *p, const uint8_t *e)
+{
+	struct field f;
+	uint32_t key = 0;
+	float v = 0;
+	char s[8];
+
+	while (r_field(&p, e, &f)) {
+		if (f.no == 1)
+			key = f.v;
+		if (f.no == 2)
+			memcpy(&v, &f.v, 4);
+	}
+	snprintf(s, sizeof(s), "%d", v >= 0 && v <= 100 ? (int)(v + 0.5f) : 0);
+	if (key == K_WAKE_VOL)
+		wake_set("volume", s);
+	else if (key == K_WAKE_LIGHT)
+		wake_set("light", s);
+	else if (key == K_WAKE_SNOOZE)
+		wake_set("snooze", s);
+}
+
+static void cmd_clock(const uint8_t *p, const uint8_t *e)
+{
+	struct field f;
+	uint32_t v[3] = { 0, 0, 0 };	/* key, hour, minute */
+	char s[24];
+
+	while (r_field(&p, e, &f))
+		if (f.no >= 1 && f.no <= 3)
+			v[f.no - 1] = f.v;
+	snprintf(s, sizeof(s), "%lu:%lu", (unsigned long)v[1],
+		 (unsigned long)v[2]);
+	if (v[0] == K_WAKE_TIME)
+		wake_set("time", s);
 }
 
 static void cmd_action(const uint8_t *p, const uint8_t *e)
@@ -881,7 +1021,13 @@ static void message(struct client *c, uint32_t type, const uint8_t *p, int n)
 		cmd_light(p, e);
 		break;
 	case M_C_SWITCH:
-		cmd_siren(p, e);
+		cmd_switch(p, e);
+		break;
+	case M_C_NUMBER:
+		cmd_number(p, e);
+		break;
+	case M_C_TIME:
+		cmd_clock(p, e);
 		break;
 	case M_C_SELECT:
 		cmd_select(p, e);

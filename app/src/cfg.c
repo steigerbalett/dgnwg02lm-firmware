@@ -148,6 +148,15 @@ void cfg_load(void)
 		cfg.night_lx = old_night();
 	cfg_lux(get_int("lux_raw", 0), cfg.lux_ref);
 	get_str("tz", cfg.tz, sizeof(cfg.tz), "");
+	get_str("ntp", cfg.ntp, sizeof(cfg.ntp), "");
+	cfg.wk_on = get_int("wk_on", 0) != 0;
+	cfg.wk_time = cfg_int(get_int("wk_time", 7 * 60), 0, 24 * 60 - 1);
+	cfg.wk_days = get_int("wk_days", 0x3e) & 0x7f;
+	get_str("wk_tone", cfg.wk_tone, sizeof(cfg.wk_tone), "clock");
+	cfg.wk_vol = cfg_int(get_int("wk_vol", 60), 0, 100);
+	cfg.wk_light = cfg_int(get_int("wk_light", 15), 0, WAKE_LIGHT);
+	cfg.wk_snooze = cfg_int(get_int("wk_snooze", 0), 0, WAKE_SNOOZE);
+	cfg.wk_from = get_int("wk_from", 0);
 	get_key();
 	if (cfg.mqtt_port <= 0 || cfg.mqtt_port > 65535)
 		cfg.mqtt_port = 1883;
@@ -155,8 +164,27 @@ void cfg_load(void)
 		cfg.volume = 60;
 }
 
+void cfg_wake(void)
+{
+	set_int("wk_on", cfg.wk_on);
+	set_int("wk_time", cfg.wk_time);
+	set_int("wk_days", cfg.wk_days);
+	put("wk_tone", cfg.wk_tone);
+	set_int("wk_vol", cfg.wk_vol);
+	set_int("wk_light", cfg.wk_light);
+	set_int("wk_snooze", cfg.wk_snooze);
+}
+
+void cfg_wake_from(uint32_t t)
+{
+	cfg.wk_from = t;
+	set_int("wk_from", t);
+}
+
 void cfg_save(void)
 {
+	cfg_wake();
+	put("ntp", cfg.ntp);
 	put("mqtt_host", cfg.mqtt_host);
 	set_int("mqtt_port", cfg.mqtt_port);
 	put("mqtt_user", cfg.mqtt_user);
@@ -194,7 +222,9 @@ void cfg_factory(void)
 		"night", "night_lux", "night_led", "night_vol", "warn",
 		"warn_wlan", "warn_ha", "warn_sec", "warn_tone", "upd_url",
 		"upd_zb", "btn_stop", "btn_light", "lux_raw", "lux_ref",
-		"api_key", "led", "tz", "night_lx", "upd_git" };
+		"api_key", "led", "tz", "night_lx", "upd_git", "ntp", "wk_on",
+		"wk_time", "wk_days", "wk_tone", "wk_vol", "wk_light",
+		"wk_snooze", "wk_from" };
 	unsigned i;
 
 	for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)

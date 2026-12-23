@@ -3,7 +3,7 @@
 Weboberflaeche, Home Assistant, Ton, Update und Rueckfall.
 
 Aufruf: test_firmware.py <out> <Teil>     (root, unicorn, aioesphomeapi, vorher make EMU=1 und make EMU=1 INITIAL=1)
-Teile: einrichten (zuerst, die anderen nehmen dessen Einstellungen), ha, zigbee, zigbee_ha, update, github, rueckfall, wlan, initial, gross, gross_b, dauer.
+Teile: einrichten (zuerst, die anderen nehmen dessen Einstellungen), ha, zigbee, zigbee_ha, update, github, rueckfall, wlan, initial, gross, gross_b, dauer, wecker.
 Mit verschiedenen DGW_NR=0..9 gleichzeitig. DGW_ALIGN=1 prueft auch die Ausrichtung im Speicher (langsamer).
 DGW_RUNDEN=40 macht den Teil dauer laenger."""
 import asyncio, base64, datetime, hashlib, json, multiprocessing, os, queue, re, select, socket, struct, sys, tempfile, threading, time, urllib.request, zoneinfo
@@ -331,6 +331,22 @@ async def part_ha():
         sec = (loud[-1] - loud[0]) / 44100 if loud else 0
         up = sum(a < 0 <= b for a, b in zip(s[loud[0]:loud[-1]], s[loud[0] + 1:loud[-1]])) / sec if loud else 0
         expect(ok and abs(sec - 2) < 0.05 and abs(up - 1000) < 5, f"Ansage {url}: {sec:.2f} s, {up:.0f} Hz ({time.time() - t:.1f} s)")
+    # Wecker stellen und ausprobieren
+    k = {n: by[n] for n in ("wecker", "weckzeit", "wecktage", "weckton", "wecklicht", "wecker_lautstaerke", "schlummern", "wecker_klingelt")}
+    c.time_command(k["weckzeit"], 6, 15, 0)
+    c.select_command(k["wecktage"], "Samstag und Sonntag")
+    c.select_command(k["weckton"], "Gong")
+    c.number_command(k["wecklicht"], 25)
+    c.number_command(k["wecker_lautstaerke"], 45)
+    c.switch_command(k["wecker"], True)
+    ok = await wait(d, lambda: st[k["wecker"]].state and st[k["wecker_lautstaerke"]].state == 45, 10)
+    s = json.loads((await web("/status"))[1])
+    expect(ok and (st[k["weckzeit"]].hour, st[k["weckzeit"]].minute, st[k["wecktage"]].state, st[k["weckton"]].state, st[k["wecklicht"]].state) == (6, 15, "Samstag und Sonntag", "Gong", 25)
+           and datetime.datetime.strptime(s["next"], "%Y-%m-%d %H:%M").isoweekday() > 5 and s["next"].endswith("06:15"), f"Wecker gestellt, naechster Termin {s['next']}")
+    await web("/test/wake?on=1", b"")
+    ok = await wait(d, lambda: st[k["wecker_klingelt"]].state and st[by["sirene"]].state, 8)
+    c.switch_command(k["wecker"], False)
+    expect(ok and await wait(d, lambda: not st[k["wecker_klingelt"]].state and not st[by["sirene"]].state, 8), "  klingelt zur Probe, Ausschalten beendet ihn")
     # der Taster beendet den Alarm und schaltet das Licht
     S, B = by["sirene"], by["taster"]
 
@@ -546,6 +562,112 @@ async def part_github():
     expect(await joined(d, n), "im Heimnetz")
     f = await d.flash()
     expect(bytes(f[emu.A_START:emu.A_START + len(gh.data)]) == gh.data and d.find("text", "Firmware " + d.newer, n), f"  mit Version {d.newer}")
+    return d
+
+
+class Broker:
+    """so viel MQTT-Server, wie das Gateway braucht"""
+    def __init__(self):
+        self.got, self.subs, self.to = {}, [], None
+        s = socket.create_server((emu.PC, 1883))
+        threading.Thread(target=lambda: [self.serve(s.accept()[0]) for _ in range(9)], daemon=True).start()
+
+    def serve(self, c):
+        f = c.makefile("rb")
+        while k := f.read(1):
+            n = sh = 0
+            while (b := f.read(1)[0]) & 128:
+                n, sh = n | (b & 127) << sh, sh + 7
+            p = f.read(n | b << sh)
+            if k[0] >> 4 == 1:
+                self.will = b"offline" in p
+                c.sendall(b"\x20\x02\0\0")
+                self.to = c
+            elif k[0] >> 4 == 3:
+                t = 2 + struct.unpack(">H", p[:2])[0]
+                self.got[p[2:t].decode()] = p[t:].decode()
+            elif k[0] >> 4 == 8:
+                i = 2
+                while i < len(p):
+                    t = i + 2 + struct.unpack(">H", p[i:i + 2])[0]
+                    self.subs.append(p[i + 2:t].decode())
+                    i = t + 1
+                c.sendall(bytes((0x90, 2 + len(self.subs))) + p[:2] + bytes(len(self.subs)))
+            elif k[0] >> 4 == 12:
+                c.sendall(b"\xd0\0")
+
+    def send(self, topic, text):
+        p = struct.pack(">H", len(topic)) + topic.encode() + text.encode()
+        self.to.sendall(bytes((0x30, len(p))) + p)
+
+
+def time_server(at):
+    """Zeitserver auf dem PC: bei der ersten Frage ist es at"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind((emu.PC, 123))
+    asked = []
+
+    def run():
+        while True:
+            q, a = s.recvfrom(100)
+            asked.append(time.time())
+            now = at + time.time() - asked[0]
+            s.sendto(b"\x24\x02\0\0" + bytes(36) + struct.pack(">II", int(now) + 2208988800, int(now % 1 * 2**32)), a)
+    threading.Thread(target=run, daemon=True).start()
+    return asked
+
+
+async def part_wecker():
+    """Der Wecker ueber MQTT, die Uhrzeit kommt vom Zeitserver: Mittwoch, 8. Juli 2026, kurz vor 7 Uhr Sommerzeit"""
+    d = await configured()
+    expect(await joined(d), "im Heimnetz")
+    names({"zeit.lan"})
+    broker, asked = Broker(), time_server(datetime.datetime(2026, 7, 8, 4, 59, 35, tzinfo=datetime.timezone.utc).timestamp())
+    n = d.mark()
+    c, b = await web("/config", f"ha_direct=0&mqtt_host={emu.PC}&ntp=zeit.lan&wk_on=1&wk_time=420&wk_days=8&wk_light=1&wk_vol=100&wk_tone=alarm".encode())
+    expect(c == 200 and await d.until("start", since=n, sec=15) and await joined(d, n), "umgestellt auf MQTT, Neustart")
+    status = lambda: broker.got.get("dgw/a1b2c3/wake", "{}")
+    red = lambda since: [e[2][1] for e in d.lines[since:] if e[1] == "pwm" and e[2][0] == 3]
+    expect(await wait(d, lambda: "ringing" in status(), 20), f"Wecker im MQTT-Server: {status()}")
+    conf = {t: json.loads(p) for t, p in broker.got.items() if t.endswith("/config") and p}
+    expect(sum("/wake_" in t for t in conf) == 8 and "dgw/a1b2c3/wake/+" in broker.subs and broker.will, f"{len(conf)} Entitaeten, {len(broker.subs)} Themen bestellt")
+    for _ in range(20):
+        s = json.loads((await web("/status"))[1])
+        if "time" in s:
+            break
+        await asyncio.sleep(0.5)
+    expect(asked and s.get("time", "").startswith("2026-07-08 06:59") and s.get("next") == "2026-07-08 07:00", f"Uhrzeit vom Zeitserver: {s.get('time')}, naechster Wecker {s.get('next')}")
+    m = d.mark()
+    await asyncio.sleep(4)
+    up = red(m)
+    a, pcm = d.mark(), os.path.getsize(d.pcm)
+    expect(await wait(d, lambda: json.loads(status())["ringing"] == "ON", 40), "klingelt")
+    r, off = red(m), time.time() - asked[0] - 25
+    expect(-1 < off < 6 and len(up) > 2 and all(x <= y for x, y in zip(r, r[1:])) and r[-1] == 32000, f"  um 7 Uhr ({off:+.1f} s), vorher wird der Ring in {len(r)} Schritten hell")
+    await asyncio.sleep(6)
+    with open(d.pcm, "rb") as f:
+        f.seek(pcm)
+        b = f.read()
+    v = struct.unpack(f"<{len(b) // 2}h", b[:len(b) & ~1])
+    v = v[next(i for i, x in enumerate(v) if x):]
+    top = [max(map(abs, v[i:i + 22050])) for i in range(0, len(v) - 22050, 22050)]
+    expect(len(top) > 3 and 900 < top[0] < 1150 and all(x < y for x, y in zip(top, top[1:])), f"  der Ton wird lauter: {top}")
+    d.do("button", 0)
+    await asyncio.sleep(0.25)
+    d.do("button", 1)
+    expect(await wait(d, lambda: json.loads(status())["ringing"] == "OFF", 8) and "dgw/a1b2c3/button" not in broker.got, "  die Taste beendet ihn")
+    await asyncio.sleep(0.5)
+    s = json.loads((await web("/status"))[1])
+    expect(s["next"] == "2026-07-15 07:00" and not s["wake"] and not s["siren"] and red(m)[-1] == 0, f"  Ring aus, naechster Termin {s['next']}")
+    for k, v in (("time", "05:45:00"), ("days", "T\u00e4glich"), ("tone", "Gong"), ("volume", "35"), ("light", "0"), ("snooze", "9")):
+        broker.send("dgw/a1b2c3/wake/" + k, v)
+    want = {"on": "ON", "time": "05:45:00", "days": "T\u00e4glich", "ringing": "OFF", "tone": "Gong", "volume": 35, "light": 0, "snooze": 9}
+    expect(await wait(d, lambda: json.loads(status()) == want, 10), f"  aus Home Assistant neu gestellt: {status()}")
+    n = d.mark()
+    await web("/reboot", b"")
+    expect(await d.until("start", since=n, sec=15) and await joined(d, n), "Neustart")
+    s = json.loads((await web("/status"))[1])
+    expect((s["cfg"]["wk_time"], s["cfg"]["wk_days"], s["cfg"]["wk_tone"], s["cfg"]["wk_snooze"]) == (345, 127, "gong", 9), "  der Wecker ist noch gestellt")
     return d
 
 

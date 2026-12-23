@@ -22,6 +22,7 @@ gcc $CF -DDGW_MINI -o "$T/dgw_test_alive_mini" test_alive.c
 gcc $CF -o "$T/dgw_test_guard" test_guard.c
 gcc $CF -o "$T/dgw_test_update" test_update.c
 gcc $CF -o "$T/dgw_test_clock" test_clock.c
+gcc $CF -o "$T/dgw_test_wake" test_wake.c $S/clock.c
 gcc $CF -o "$T/dgw_test_sensor" test_sensor.c
 gcc $CF -o "$T/dgw_test_mqtt" test_mqtt.c $S/util.c
 export ASAN_OPTIONS=detect_leaks=0
@@ -44,6 +45,7 @@ fi
 "$T/dgw_test_guard" | grep -v "^\[dgw\]"
 "$T/dgw_test_update" | grep -v "^\[update\]"
 "$T/dgw_test_clock" | grep -v "^\[uhr\]"
+"$T/dgw_test_wake" | grep -v "^\[uhr\]\|^\[wecker\]"
 "$T/dgw_test_mqtt" | python3 test_mqtt.py
 # Signatur, direkte Verbindung und Sprachausgabe: Python mit tests/requirements.txt
 if [ -n "$DGW_PYTHON" ]; then

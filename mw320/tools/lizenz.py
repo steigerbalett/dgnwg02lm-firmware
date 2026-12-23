@@ -38,6 +38,7 @@ parts = [
 ]
 if mini == "0":
     parts += [
+        ("lwIP SNTP client", head(f"{lwip}/src/apps/sntp/sntp.c")),
         ("Eclipse Paho MQTT C/C++ client for Embedded platforms, used under the Eclipse Distribution License",
          head(f"{mqtt}/MQTTPacket/src/MQTTPacket.c") + "\n\n" + text(f"{mqtt}/edl-v10")),
         ("BearSSL, MIT License", text(os.path.join(os.path.dirname(own), "../app/bearssl/LICENSE.txt"))),

@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.9.1
+
+- **Wecker mit Licht und Ton:** Der Ring wird vor der Weckzeit langsam hell, dann erklingt der Ton und wird in der ersten Minute lauter. Weckzeit, Tage, Ton, Lautstärke, Dauer des Lichts und Schlummern stellst du in Home Assistant oder in der Weboberfläche. Ein Druck auf die Taste beendet den Wecker
+- Der Wecker läuft auf dem Gateway selbst, auch wenn WLAN oder Home Assistant gerade fehlen. Einen, den ein kurzer Stromausfall verschluckt hat, holt er bis zu 5 Minuten später nach
+- **Uhrzeit:** Mit MQTT, oder wenn Home Assistant nach dem Start 2 Minuten lang nicht antwortet, fragt das Gateway einen Zeitserver. Server und Zeitzone sind einstellbar
+- Neue Entitäten: Wecker, Weckzeit, Wecktage, Wecker klingelt, Weckton, Wecker-Lautstärke, Wecklicht vorher, Schlummern
+
 ## 0.9.0
 
 - **Updates von GitHub:** Das Gateway fragt einmal am Tag nach einem neuen Release und zeigt es in der Weboberfläche und in Home Assistant an, mit einem Link zu den Änderungen. Installiert wird auf Knopfdruck. Abschalten unter System, "Nach Updates suchen". Eine eigene Adresse geht weiterhin und gilt dann statt GitHub

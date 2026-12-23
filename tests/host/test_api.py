@@ -210,7 +210,7 @@ async def encryption(log):
     L = next(e for e in ents if e.object_id == "licht").key
     n.light_command(L, state=True, rgb=(0.0, 1.0, 0.0), brightness=1.0)
     await asyncio.sleep(0.4)
-    expect(i.name == "dgw-a1b2c3" and not i.api_encryption_provisionable and len(ents) == 14 and st[L].green == 1 and "rgb=0,255,0" in log[-1], "verschluesselt: Liste, Zustand, Licht")
+    expect(i.name == "dgw-a1b2c3" and not i.api_encryption_provisionable and len(ents) == 22 and st[L].green == 1 and "rgb=0,255,0" in log[-1], "verschluesselt: Liste, Zustand, Licht")
     expect(status()["enc"] == 1 and status()["cfg"]["key_set"] == 1, "Status: verschluesselt")
     n._connection.send_message(TextCommandRequest(state="x" * 3000))
     n.light_command(L, state=False)
@@ -412,6 +412,93 @@ async def github():
     sim.kill()
 
 
+WAKE = ("wecker", "weckzeit", "wecktage", "wecker_klingelt", "weckton", "wecker_lautstaerke", "wecklicht", "schlummern")
+
+
+async def wake(sim, log):
+    """Der Wecker, ganz aus Home Assistant bedient. Damit niemand warten muss, bekommt das Gateway eine Zeitzone,
+    in der es gleich 7 Uhr ist."""
+    def web(path, data=b""):
+        return json.load(urllib.request.urlopen(urllib.request.Request(f"http://{IP}:8180{path}", data, {"X-DGW": "1"})))
+
+    def status():
+        return json.load(urllib.request.urlopen(f"http://{IP}:8180/status"))
+
+    def clock(at):
+        """stellt die Uhr des Gateways auf at Sekunden nach Mitternacht"""
+        d = int(at - time.time()) % 86400
+        d -= 86400 if d > 43200 else 0
+        zone = f"<X>{'-' if d >= 0 else '+'}{abs(d) // 3600}:{abs(d) // 60 % 60:02d}:{abs(d) % 60:02d}"
+        web("/config", urllib.parse.urlencode({"tz": zone}).encode())
+
+    async def until(f, sec=8):
+        end = time.time() + sec
+        while time.time() < end and not f():
+            await asyncio.sleep(0.05)
+        return f()
+
+    c = E.APIClient(IP, 6053, None, timezone="Europe/Berlin")
+    await c.connect(login=True)
+    ents, _ = await c.list_entities_services()
+    by, st, ev = {e.object_id: e for e in ents}, {}, []
+    c.subscribe_states(lambda s: (ev.append if isinstance(s, E.Event) else lambda x: st.__setitem__(x.key, x))(s))
+    await asyncio.sleep(0.4)
+    k = {n: by[n].key for n in (*WAKE, "sirene")}
+    val = lambda n: st[k[n]].state
+    peak = lambda x: max(map(abs, x))
+    sun = lambda: [x for x in log if x.startswith("SONNE")][-1]
+    expect([type(by[n]).__name__ for n in WAKE] == ["SwitchInfo", "TimeInfo", "SelectInfo", "BinarySensorInfo", "SelectInfo", "NumberInfo", "NumberInfo", "NumberInfo"], "Wecker: " + ", ".join(by[n].name for n in WAKE))
+    t = st[k["weckzeit"]]
+    expect(not val("wecker") and (t.hour, t.minute) == (7, 0) and val("wecktage") == "Montag bis Freitag" and val("weckton") == "Wecker" and [val(n) for n in WAKE[5:]] == [60, 15, 0] and val("wecker_klingelt") is False, "  Vorgaben: aus, 7:00, Montag bis Freitag, 60 %, 15 min Licht, kein Schlummern")
+    expect(by["wecktage"].options == ["Einmal", "Täglich", "Montag bis Freitag", "Samstag und Sonntag", "Eigene Tage"] and by["weckton"].options == by["ton"].options and (by["wecklicht"].max_value, by["schlummern"].max_value, by["wecker_lautstaerke"].max_value) == (60, 30, 100), "  Auswahl und Grenzen")
+    c.time_command(k["weckzeit"], 7, 5, 0)
+    c.select_command(k["wecktage"], "Einmal")
+    c.select_command(k["weckton"], "Alarm")
+    c.number_command(k["wecker_lautstaerke"], 100)
+    c.number_command(k["wecklicht"], 1)
+    c.switch_command(k["wecker"], True)
+    await asyncio.sleep(0.5)
+    t, s = st[k["weckzeit"]], status()
+    expect(val("wecker") and (t.hour, t.minute) == (7, 5) and val("wecktage") == "Einmal" and val("weckton") == "Alarm" and val("wecker_lautstaerke") == 100 and val("wecklicht") == 1, "  aus Home Assistant gestellt")
+    expect(s["cfg"]["wk_time"] == 425 and s["cfg"]["wk_days"] == 0 and s["cfg"]["wk_tone"] == "alarm" and s["next"].endswith("07:05"), f"  die Weboberflaeche sieht dasselbe, naechster Termin {s['next']}")
+    clock(7 * 3600 + 4 * 60 + 50)
+    expect(await until(lambda: any(x.startswith("SONNE") for x in log), 3) and not val("wecker_klingelt"), "  das Licht beginnt vor dem Ton")
+    clock(7 * 3600 + 4 * 60 + 58)
+    a = size()
+    expect(await until(lambda: val("wecker_klingelt")) and val("sirene") and "SONNE 255" in log, "  klingelt, Home Assistant sieht es")
+    await asyncio.sleep(4.5)
+    x = spk(a)
+    n = len(x) // 4
+    expect(n > 22050 and peak(x[:n]) < peak(x[-n:]) * 0.85 and abs(freq(x[-17000:]) - 865) < 110, f"  der Ton wird lauter ({peak(x[:n])}, dann {peak(x[-n:])})")
+    ev.clear()
+    sim.send_signal(signal.SIGUSR1)
+    expect(await until(lambda: not val("wecker_klingelt") and not val("wecker") and sun() == "SONNE 0") and not ev and "next" not in status(), "  die Taste beendet ihn, danach ist er aus (einmal)")
+    c.number_command(k["schlummern"], 5)
+    c.select_command(k["wecktage"], "Täglich")
+    c.switch_command(k["wecker"], True)
+    await asyncio.sleep(0.3)
+    clock(7 * 3600 + 4 * 60 + 58)
+    await until(lambda: val("wecker_klingelt"))
+    sim.send_signal(signal.SIGUSR1)
+    expect(await until(lambda: not val("wecker_klingelt") and not val("sirene")) and status()["wake"] == 3 and val("wecker"), "  mit Schlummern: ein Druck macht nur den Ton aus")
+    c.switch_command(k["wecker"], False)
+    expect(await until(lambda: status()["wake"] == 0 and sun() == "SONNE 0"), "  Schalter in Home Assistant aus: ganz beendet")
+    web("/test/wake?on=1")
+    expect(await until(lambda: val("wecker_klingelt")), "  Ausprobieren in der Weboberflaeche")
+    c.switch_command(k["sirene"], False)
+    expect(await until(lambda: status()["wake"] == 0 and not val("wecker_klingelt")), "  Sirene in Home Assistant aus: beendet")
+    c.select_command(k["wecktage"], "Eigene Tage")
+    c.select_command(k["weckton"], "gibt es nicht")
+    c.number_command(k["wecklicht"], 61)
+    c.number_command(k["schlummern"], -4)
+    await asyncio.sleep(0.4)
+    expect(val("wecktage") == "Täglich" and val("weckton") == "Alarm" and val("wecklicht") == 60 and val("schlummern") == 0, "  unmoegliche Werte")
+    web("/config", b"wk_time=425&wk_days=20")
+    await asyncio.sleep(0.4)
+    expect(val("wecktage") == "Eigene Tage", "  Tage aus der Weboberflaeche stehen dort als Eigene Tage")
+    await c.disconnect()
+
+
 async def main():
     srv = http.server.ThreadingHTTPServer((IP, 8199), Web)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -444,7 +531,7 @@ async def main():
     expect(i.name == "dgw-a1b2c3" and i.mac_address == "04:CF:8C:A1:B2:C3" and i.esphome_version == VERSION and i.api_encryption_supported and i.api_encryption_provisionable and i.webserver_port == 80, f"Geraet: {i.name} {i.mac_address} {i.model} {i.manufacturer} {i.friendly_name} API {c.api_version}")
     ents, svcs = await c.list_entities_services()
     by = {e.object_id: e for e in ents}
-    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "firmware"} and len(svcs) == 2, "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
+    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "firmware", *WAKE} and len(svcs) == 2, "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
     expect(len(by["licht"].effects) == 7 and by["licht"].supported_color_modes == [35], f"Effekte {by['licht'].effects}")
     expect(len(by["ton"].options) == 14 and "Türklopfen" in by["ton"].options, f"Toene {by['ton'].options}")
     f = by["lautsprecher"].supported_formats
@@ -701,6 +788,7 @@ async def main():
     async def s3(e):
         stop2.set()
 
+    await wake(SIM[0], log)
     await update(log)
     log.clear()
     await encryption(log)
@@ -721,14 +809,14 @@ async def main():
     # Werkseinstellungen: alles, was gespeichert ist, gilt nach dem Neustart nicht mehr
     web = lambda path, data=b"": json.load(urllib.request.urlopen(urllib.request.Request(f"http://{IP}:8180{path}", data, {"X-DGW": "1"})))
     status = lambda: json.load(urllib.request.urlopen(f"http://{IP}:8180/status"))
-    new = b"volume=33&night=1&warn=1&warn_tone=gong&btn_stop=0&btn_light=1&hostname=Flur&upd_url=http%3A%2F%2Fha%2Fx&upd_git=0&lux_raw=400&lux_ref=500&night_lx=77&web_pass=geheim"
+    new = b"wk_on=1&wk_time=300&wk_days=65&wk_tone=gong&wk_vol=11&wk_light=7&wk_snooze=3&ntp=fritz.box&tz=UTC0&volume=33&night=1&warn=1&warn_tone=gong&btn_stop=0&btn_light=1&hostname=Flur&upd_url=http%3A%2F%2Fha%2Fx&upd_git=0&lux_raw=400&lux_ref=500&night_lx=77&web_pass=geheim"
     before = start_again()
     first = status()["cfg"]
     web("/config", new)
     start_again(before)
     r = urllib.request.Request(f"http://{IP}:8180/status", headers={"Authorization": "Basic " + base64.b64encode(b"admin:geheim").decode()})
     kept = json.load(urllib.request.urlopen(r))["cfg"]
-    expect(kept["volume"] == 33 and kept["hostname"] == "Flur" and kept["btn_light"] == 1 and kept["lux_ref"] == 500 and kept["night_lx"] == 77, "Einstellungen ueberleben den Neustart")
+    expect(kept["volume"] == 33 and kept["hostname"] == "Flur" and kept["btn_light"] == 1 and kept["lux_ref"] == 500 and kept["night_lx"] == 77 and (kept["wk_on"], kept["wk_time"], kept["wk_days"], kept["wk_tone"], kept["wk_vol"], kept["wk_light"], kept["wk_snooze"], kept["ntp"], kept["tz"]) == (1, 300, 65, "gong", 11, 7, 3, "fritz.box", "UTC0"), "Einstellungen ueberleben den Neustart")
     r = urllib.request.Request(f"http://{IP}:8180/factory", b"", {"X-DGW": "1", "Authorization": r.headers["Authorization"]})
     expect(json.load(urllib.request.urlopen(r))["ok"], "Werkseinstellungen")
     start_again(before)

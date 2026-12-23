@@ -12,9 +12,12 @@ int siren_active(void) { return 0; } const char *start_reason(void) { return "St
 uint32_t uptime_s(void) { return 4000000000u; } unsigned wlan_losses(void) { return 2; } int wlan_rssi(void) { return -61; }
 int MQTTSerialize_publish(unsigned char *b, int size, int dup, int qos, int retain, unsigned short id, MQTTString t, unsigned char *p, int len) {
 	printf("%s\t%.*s\n", t.cstring, len, p); return (int)strlen(t.cstring) + len + 8 > size ? 0 : len; }
+void led_apply(void) {} int led_signal(const char *c, const char *f, int n, int b) { return 0; } void siren_start(const char *t, int n, int v) {} void siren_stop(void) {} void cfg_set_volume(int v) {} void restart_note(int w) {} void update_install(int w) {} int jn_restart(char *m, int l) { return 0; }
+static char wake_got[60]; const char *wake_set_name(int i) { static const char *const n[] = { "Einmal", "T\303\244glich", "Montag bis Freitag", "Samstag und Sonntag", "Eigene Tage", 0 }; return n[i]; } const char *wake_days(void) { return "Montag bis Freitag"; } const char *wake_tone(void) { return "Wecker"; } int wake_state(void) { return WAKE_RING; } int wake_set(const char *k, const char *v) { snprintf(wake_got, 60, "%s=%s", k, v); return 0; }
 int main(void) {
-	strcpy(dev_id, "a1b2c3"); strcpy(dev_ip, "192.168.1.50"); connected = 1; sock = 3;
+	cfg.wk_on = 1; cfg.wk_time = 6 * 60 + 5; cfg.wk_vol = 60; cfg.wk_light = 15; strcpy(dev_id, "a1b2c3"); strcpy(dev_ip, "192.168.1.50"); connected = 1; sock = 3;
 	publish_discovery(); publish_diag(); mqtt_publish_state();
 	strcpy(cfg.upd_url, "http://192.168.1.10/dgw.bin"); strcpy(cfg.upd_zb, "http://192.168.1.10/zigbee.bin"); mqtt_tones_changed(); mqtt_publish_state();
 	zb = ""; strcpy(dev_id, "leer"); mqtt_publish_state(); net = 0; publish_diag(); strcpy(dev_id, "still"); net = -1; publish_diag(); strcpy(dev_id, "a1b2c3");
+	{ char t[] = "dgw/a1b2c3/wake/time", m[] = "07:30:00"; connected = 0; on_message(t, m); printf("befehl\t%s\n", wake_got); connected = 1; }
 	printf("---\t\n"); mqtt_forget(); return 0; }

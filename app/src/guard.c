@@ -4,7 +4,7 @@
  *   is gone. That also shows a jammer: many short interruptions in a row count
  *   as well. Nobody can stop a jammer from here, but it does not stay unseen.
  * - the button ends a sound and switches the light, Home Assistant or not
- * - keeps an eye on the times for the update check
+ * - keeps an eye on the times for the alarm clock and the update check
  */
 #include <string.h>
 #include <stdio.h>
@@ -111,7 +111,9 @@ int button_ends(void)
 
 	if (ends)
 		seen = 1;
-	if (cfg.btn_stop && siren_active()) {
+	if (wake_button()) {
+		ends = 1;
+	} else if (cfg.btn_stop && siren_active()) {
 		siren_stop();
 		ends = 1;
 	}
@@ -139,7 +141,7 @@ void button_press(int n)
 static void warn_end(void)
 {
 	led_warn(0);
-	if (by_us && siren_active())
+	if (by_us && siren_active() && wake_state() != WAKE_RING)
 		siren_stop();
 	by_us = 0;
 }
@@ -222,5 +224,7 @@ void guard_step(uint32_t now)
 {
 	night_step(now);
 	warn_step(now);
+	clock_step();
+	wake_step(now);
 	update_step(now);
 }

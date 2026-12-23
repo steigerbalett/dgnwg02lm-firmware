@@ -14,7 +14,7 @@ teil() {
 }
 teil 0 test_firmware.py einrichten      # die anderen nehmen dessen Einstellungen
 { for p in ha update github initial zigbee_ha dauer; do teil 1 test_firmware.py $p; done; teil 1 test_diagnose.py; } &
-{ for p in zigbee wlan rueckfall gross gross_b; do teil 2 test_firmware.py $p; done; } &
+{ for p in zigbee wlan rueckfall gross gross_b wecker; do teil 2 test_firmware.py $p; done; } &
 wait
 teil 0 test_early.py               # belegt selbst alle Nummern
 [ ! -f "$T/fehler" ] || { echo "Fehler in:"; cat "$T/fehler"; exit 1; }

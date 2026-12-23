@@ -20,6 +20,7 @@
 #include <lwip/dhcp.h>
 #include <lwip/dns.h>
 #include <lwip/igmp.h>
+#include <lwip/apps/sntp.h>
 #include <netif/ethernet.h>
 #include "netz.h"
 
@@ -321,6 +322,27 @@ int net_get_if_addr(struct wlan_ip_config *addr, void *handle)
 	addr->ipv4.dns2 = ip_addr_get_ip4_u32(dns_getserver(1));
 	return WM_SUCCESS;
 }
+
+/* ---- the time from a server, once an hour ---- */
+
+#ifndef DGW_MINI
+static void time_job(void *arg)
+{
+	static char server[64];
+
+	sntp_stop();
+	strncpy(server, arg, sizeof(server) - 1);
+	sntp_setoperatingmode(SNTP_OPMODE_POLL);
+	sntp_setservername(0, server);
+	sntp_init();
+}
+
+/* server has to stay as it is, for example in the settings */
+void netz_time(const char *server)
+{
+	tcpip_callback(time_job, (void *)server);
+}
+#endif
 
 void *net_get_mlan_handle(void) { return &sta; }
 void *net_get_uap_handle(void) { return &uap; }
