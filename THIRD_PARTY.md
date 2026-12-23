@@ -8,7 +8,11 @@ Der eigene Code in diesem Repo steht unter der Apache-Lizenz 2.0 (`LICENSE`), de
 |---|---|---|
 | BearSSL (Auszug, unverändert) | `app/bearssl` | MIT, Copyright (c) 2016 Thomas Pornin, siehe `app/bearssl/LICENSE.txt` |
 | Nummern der Nachrichten und Felder der ESPHome-API | `app/src/api.c` | aus `api.proto` von [aioesphomeapi](https://github.com/esphome/aioesphomeapi), MIT |
+| Aufnahme "Bellender Hund" | `app/sounds/dog.wav`, `app/src/recorded.h` | Ausschnitt aus "Dog Barks.wav" von UnderlinedDesigns ([freesound 191687](https://freesound.org/s/191687/)), CC0 |
+| Aufnahme "Krähender Hahn" | `app/sounds/rooster.wav`, `app/src/recorded.h` | Ausschnitt aus "Cock-a-doodle-doo" von cocoricosound ([freesound 208021](https://freesound.org/s/208021/)), CC0 |
 | Änderungen am Lumi Router | `zigbee/*.patch` | Apache-2.0, wie [Lumi-Router-JN5169](https://github.com/igorlistopad/Lumi-Router-JN5169) |
+
+Beide Aufnahmen stammen aus dem Teil ESC-10 der Sammlung [ESC-50](https://github.com/karolpiczak/ESC-50) von Karol J. Piczak ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). Sie sind gekürzt, unter 250 Hz gefiltert, auf 11025 Hz umgerechnet und für die Firmware gepackt.
 
 ## Nicht in diesem Repo
 

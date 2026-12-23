@@ -2,6 +2,13 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.4
+
+- **Wecker aus Home Assistant schlummern und beenden:** Dafür gibt es zwei neue Knöpfe, "Snooze alarm" und "Stop alarm", direkt und über MQTT. Geschlummert wird so lange, wie unter "Snooze" steht, bei 0 sind es 9 Minuten. "Stop alarm" geht auch, solange nur das Licht läuft, dann klingelt der Wecker diesmal nicht. Die nächsten Tage bleiben, wie sie sind
+- **Neue Töne:** ein bellender Hund (Barking dog, `dog`) und ein krähender Hahn (Crowing rooster, `rooster`), beides echte Aufnahmen
+- **Entfernt:** Luftalarm (Air raid siren, `airraid`) und Fehler (Error, `error`). Automationen mit diesen Tönen brauchen einen anderen, sonst bleibt es dort still, über MQTT kommt "Alarm". War einer davon als Weckton eingestellt, klingelt jetzt "Wecker", bei den Warnungen "Alarm"
+- Die Anleitung zeigt eine Automation, mit der du den Wecker vom Handy aus schlummern lässt oder beendest
+
 ## 0.9.3
 
 - **Home Assistant auf Englisch:** Namen, Töne, Effekte, Wecktage und Zustände heißen dort jetzt englisch, direkt und über MQTT. Die Entitäten behalten ihre IDs und ihren Verlauf, nur neu hinzugefügte Gateways bekommen englische IDs

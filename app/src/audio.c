@@ -8,6 +8,7 @@
 #include <mdev_pinmux.h>
 #include <mdev_dma.h>
 #include "dgw.h"
+#include "recorded.h"
 
 #define SSP1_REG(off) (*(volatile uint32_t *)(0x460D0000 + (off)))
 #define SSCR0 SSP1_REG(0x00)
@@ -56,12 +57,9 @@ static const struct note n_doorbell[] = { { 784, 400 }, { 622, 700 }, { 0, 900 }
 static const struct note n_clock[] = {
 	{ 2093, 70 }, { 0, 60 }, { 2093, 70 }, { 0, 60 }, { 2093, 70 },
 	{ 0, 60 }, { 2093, 70 }, { 0, 540 }, { 0, 0 } };
-/* These two distorted on the device with other notes: below 500 Hz and long ones
- * above 1000 Hz. These notes are known to be clean from the doorbell and the gong. */
+/* It distorted on the device with other notes: below 500 Hz and long ones above
+ * 1000 Hz. These notes are known to be clean from the doorbell and the gong. */
 static const struct note n_reminder[] = { { 659, 180 }, { 784, 450 }, { 0, 1400 }, { 0, 0 } };
-static const struct note n_error[] = {
-	{ 622, 130 }, { 0, 50 }, { 622, 130 }, { 0, 50 }, { 523, 600 },
-	{ 0, 650 }, { 0, 0 } };
 static const struct note n_gong[] = { { 784, 700 }, { 659, 700 }, { 523, 1500 }, { 0, 600 }, { 0, 0 } };
 static const struct note n_ok[] = { { 784, 110 }, { 988, 110 }, { 1319, 350 }, { 0, 430 }, { 0, 0 } };
 
@@ -71,21 +69,37 @@ const struct tone siren_tones[TONES] = {
 	{ "sweep", "Sirene" },
 	{ "yelp", "Schnelle Sirene" },
 	{ "hilo", "Martinshorn" },
-	{ "airraid", "Luftalarm" },
 	{ "beep", "Piepton" },
 	{ "clock", "Wecker" },
 	{ "doorbell", "T\303\274rklingel" },
 	{ "knock", "T\303\274rklopfen" },
+	{ "dog", "Bellender Hund" },
+	{ "rooster", "Kr\303\244hender Hahn" },
 	{ "gong", "Gong" },
 	{ "reminder", "Erinnerung" },
 	{ "ok", "Best\303\244tigung" },
-	{ "error", "Fehler" },
 };
-enum { T_ALARM, T_FIRE, T_SWEEP, T_YELP, T_HILO, T_AIRRAID, T_BEEP, T_CLOCK,
-       T_DOORBELL, T_KNOCK };
+enum { T_ALARM, T_FIRE, T_SWEEP, T_YELP, T_HILO, T_BEEP, T_CLOCK, T_DOORBELL,
+       T_KNOCK, T_DOG, T_ROOSTER };
 static const struct note *const melodies[TONES] = {	/* NULL = pattern */
-	NULL, NULL, NULL, NULL, NULL, NULL, NULL, n_clock, n_doorbell, NULL,
-	n_gong, n_reminder, n_ok, n_error };
+	NULL, NULL, NULL, NULL, NULL, NULL, n_clock, n_doorbell, NULL, NULL,
+	NULL, n_gong, n_reminder, n_ok };
+
+/* Recordings: a quarter of the output rate, 4 bit per sample, pause after each
+ * pass in samples as well, once = so many passes */
+#define REC_RATE (FS / 4)
+static const struct record {
+	const uint8_t *data;
+	uint32_t samples, pause;
+	int once;
+} records[] = {
+	{ rec_dog, sizeof(rec_dog) * 2, REC_RATE * 35 / 100, 2 },
+	{ rec_rooster, sizeof(rec_rooster) * 2, REC_RATE, 1 } };
+
+static const struct record *record(int no)
+{
+	return no == T_DOG || no == T_ROOSTER ? &records[no - T_DOG] : NULL;
+}
 
 /* Knock, knock: a wooden door has a few low tones that die away at different speeds.
  * The lowest one is below what the small speaker does well, so it stays short and
@@ -364,8 +378,10 @@ static struct {
 	uint32_t phase;
 	int note;		/* melody: index and samples played of it */
 	uint32_t pos;
-	uint32_t own_pos;	/* own tone: next sample */
+	uint32_t own_pos;	/* own tone, recording: next sample */
 	int16_t last;
+	int value, step;	/* recording: decoder */
+	int16_t near[4];	/* and its last samples */
 	uint32_t noise;
 } gen;
 
@@ -385,11 +401,6 @@ static int pattern_freq(int no, uint32_t n)
 		return 600 + (p < 180 ? p : 360 - p) * 5;
 	case T_HILO:		/* a' and d'' as the German police */
 		return ms % 1500 < 750 ? 440 : 587;
-	case T_AIRRAID:		/* 3 s up, 3 s hold, 4 s down */
-		p = ms % 10000;
-		if (p < 3000)
-			return 200 + p * 220 / 3000;
-		return p < 6000 ? 420 : 420 - (p - 6000) * 220 / 4000;
 	case T_BEEP:
 		return ms % 300 < 150 ? 2400 : 0;
 	default:		/* two-tone 960/770 Hz, 0.4 s each */
@@ -402,17 +413,19 @@ static int pattern_freq(int no, uint32_t n)
 /* samples of one pass */
 static uint32_t once_len(void)
 {
+	const struct record *r = record(tone_no);
 	const struct note *m;
 	uint32_t n = 0;
 
 	if (tone_no >= TONES)
 		return own_tones[tone_no - TONES].samples * 2;
+	if (r)
+		return (r->samples + r->pause) * 4 * r->once;
 	if (tone_no == T_KNOCK)
 		return KNOCK_LEN;
 	m = melodies[tone_no];
 	if (!m)
-		return (tone_no == T_AIRRAID ? 10 : tone_no == T_FIRE ? 4 : 3) *
-		       FS;
+		return (tone_no == T_FIRE ? 4 : 3) * FS;
 	for (; m->ms; m++)
 		n += NOTE_LEN(m->ms);
 	return n;
@@ -496,6 +509,50 @@ static void read_own(int16_t *in)
 	}
 }
 
+static int clip(int s)
+{
+	return s > 32767 ? 32767 : s < -32768 ? -32768 : s;
+}
+
+/* the next sample of a recording (IMA ADPCM), silence in the pause */
+static int record_next(const struct record *r)
+{
+	uint32_t at = gen.own_pos++;
+	int code, s, d;
+
+	if (gen.own_pos >= r->samples + r->pause)
+		gen.own_pos = 0;	/* again from the start */
+	if (!at)
+		gen.value = gen.step = 0;
+	if (at >= r->samples)
+		return 0;
+	code = r->data[at / 2] >> (at % 2 * 4) & 15;
+	s = adpcm_steps[gen.step];
+	d = (s >> 3) + (code & 4 ? s : 0) + (code & 2 ? s >> 1 : 0) +
+	    (code & 1 ? s >> 2 : 0);
+	gen.value = clip(gen.value + (code & 8 ? -d : d));
+	gen.step += code & 4 ? ((code & 3) + 1) * 2 : -1;
+	if (gen.step < 0)
+		gen.step = 0;
+	if (gen.step > 88)
+		gen.step = 88;
+	return gen.value;
+}
+
+/* doubles the rate with a curve through the four samples around */
+static void read_record(int16_t *in)
+{
+	int16_t *a = gen.near;
+	int i;
+
+	for (i = 0; i < FRAMES / 2; i += 2) {
+		memmove(a, a + 1, 3 * sizeof(*a));
+		a[3] = record_next(record(tone_no));
+		in[i] = a[1];
+		in[i + 1] = clip((9 * (a[1] + a[2]) - a[0] - a[3]) / 16);
+	}
+}
+
 /* plays samples of half the rate: every other one is interpolated */
 static void fill_half(uint32_t *out, const int16_t *in, int amp)
 {
@@ -518,8 +575,11 @@ static void fill(uint32_t *out, uint32_t n, int amp)
 	static int16_t in[FRAMES / 2];
 	int i, f, s;
 
-	if (tone_no >= TONES) {
-		read_own(in);
+	if (tone_no >= TONES || record(tone_no)) {
+		if (tone_no >= TONES)
+			read_own(in);
+		else
+			read_record(in);
 		fill_half(out, in, amp);
 		return;
 	}

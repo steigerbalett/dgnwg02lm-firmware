@@ -97,13 +97,16 @@ static int choice(int n, const char *s)
 }
 
 /* The alarm clock, called with PUB_LOCK held. All of it is in one state, and
- * every setting has a topic of its own. */
+ * every setting and button has a topic of its own. */
 static const struct { const char *type, *key, *name, *more; } wake[] = {
 	{ "switch", "on", "Alarm clock", "\"ic\":\"mdi:alarm\"," },
 	{ "time", "time", "Alarm time", "\"ic\":\"mdi:clock-outline\"," },
 	{ "select", "days", "Alarm days", "\"ic\":\"mdi:calendar-week\"," },
 	{ "binary_sensor", "ringing", "Alarm ringing",
 	  "\"ic\":\"mdi:alarm-bell\"," },
+	{ "button", "snooze_now", "Snooze alarm",
+	  "\"ic\":\"mdi:alarm-snooze\"," },
+	{ "button", "stop", "Stop alarm", "\"ic\":\"mdi:alarm-off\"," },
 	{ "select", "tone", "Alarm sound", "\"ic\":\"mdi:music-note\","
 	  "\"ent_cat\":\"config\"," },
 	{ "number", "volume", "Alarm volume",
@@ -126,12 +129,12 @@ static const char *wake_topic(int i)
 
 static void publish_wake(const char *dev)
 {
-	char cmd[60], b[NAME];
+	char cmd[60], state[80], b[NAME];
 	int i, j, n;
 
 	for (i = 0; i < WAKE_N; i++) {
 		n = 0;
-		list[0] = cmd[0] = 0;
+		list[0] = cmd[0] = state[0] = 0;
 		for (j = 0; !strcmp(wake[i].key, "days") && wake_set_name(j); j++)
 			n = choice(n, english(wake_set_name(j), b, sizeof(b)));
 		for (j = 0; !strcmp(wake[i].key, "tone") && j < TONES + SND_SLOTS; j++)
@@ -140,13 +143,15 @@ static void publish_wake(const char *dev)
 		if (strcmp(wake[i].key, "ringing"))
 			snprintf(cmd, sizeof(cmd), "\"cmd_t\":\"dgw/%s/wake/%s\",",
 				 dev_id, wake[i].key);
+		if (strcmp(wake[i].type, "button"))
+			snprintf(state, sizeof(state), "\"stat_t\":\"dgw/%s/wake\","
+				 "\"val_tpl\":\"{{value_json.%s}}\",", dev_id,
+				 wake[i].key);
 		pub_fmt(wake_topic(i), 1, "{\"name\":\"%s\","
-			"\"uniq_id\":\"dgw_%s_wake_%s\",%s%s%s%s%s"
-			"\"stat_t\":\"dgw/%s/wake\","
-			"\"val_tpl\":\"{{value_json.%s}}\",%s}", wake[i].name,
-			dev_id, wake[i].key, wake[i].more, cmd,
-			n ? "\"options\":[" : "", list, n ? "]," : "", dev_id,
-			wake[i].key, dev);
+			"\"uniq_id\":\"dgw_%s_wake_%s\",%s%s%s%s%s%s%s}",
+			wake[i].name, dev_id, wake[i].key, wake[i].more, cmd,
+			n ? "\"options\":[" : "", list, n ? "]," : "", state,
+			dev);
 	}
 }
 

@@ -187,12 +187,14 @@ The ring slowly gets brighter like a sunrise, then the tone starts and gets loud
 | Alarm time | hour and minute |
 | Alarm days | Once, Daily, Monday to Friday, Saturday and Sunday. "Other days" is shown there if you have chosen others in the web interface |
 | Alarm ringing | it is ringing. For automations, for example for the shutters |
+| Snooze alarm | button: sound off, it rings once more after the time under "Snooze". If that is 0, after 9 minutes |
+| Stop alarm | button: ends the alarm, also while it snoozes. If only the light has started, it goes out, and the alarm does not ring this time |
 | Alarm sound | all sounds, also your own |
 | Alarm volume | applies at night too, the night mode does not turn it down |
 | Wake-up light | the light starts this many minutes before the alarm time, 0 = only with the tone |
 | Snooze | 0 = one press of the button ends the alarm. Otherwise it rings once more after this many minutes, a second press ends it |
 
-Without a press it stops after 10 minutes. "Once" then switches itself off.
+Without a press it stops after 10 minutes. "Once" then switches itself off. The two buttons change nothing for the days to come, and "Snooze alarm" does nothing if nothing is ringing.
 
 The gateway wakes you by itself, even while Wi-Fi or Home Assistant are gone. **After a power cut it does not know the time any more** and gets it from Home Assistant, otherwise after 2 minutes from a time server on the internet. Only then can it wake you again. Up to 5 minutes after the alarm time it catches up on the alarm. For important appointments do not rely on this alarm clock alone.
 
@@ -203,6 +205,40 @@ target:
   entity_id: time.xiaomi_gateway_2_alarm_time
 data:
   time: "06:30:00"
+```
+
+```yaml
+# when the alarm rings, your phone gets a message with two buttons
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.xiaomi_gateway_2_alarm_ringing
+    to: "on"
+actions:
+  - action: notify.mobile_app_your_phone
+    data:
+      message: The alarm is ringing.
+      data:
+        actions:
+          - action: ALARM_SNOOZE
+            title: Snooze
+          - action: ALARM_STOP
+            title: Stop
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: ALARM_SNOOZE
+        id: snooze_alarm
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: ALARM_STOP
+        id: stop_alarm
+    timeout: "00:10:00"
+    continue_on_timeout: false
+  - action: button.press
+    target:
+      entity_id: "button.xiaomi_gateway_2_{{ wait.trigger.id }}"
 ```
 
 Over MQTT the alarm time needs Home Assistant 2026.5 or newer. With older versions you set it in the web interface. The time then always comes from the time server, server and time zone are under **Settings > Time**.

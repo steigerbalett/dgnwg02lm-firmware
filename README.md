@@ -22,7 +22,7 @@ Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Mes
 
 - **Licht:** RGB-Ring mit Dauerlicht, Blinken, Schnelles Blinken, Flash, Pulsieren, SOS und Regenbogen. Der Zustand übersteht einen Neustart
 - **Ton:** 14 eingebaute Töne, bis zu 8 eigene mit je 41 Sekunden (Upload im Browser; 7, sobald eine Firmware über 600 KB eingespielt wurde), Sprachausgabe von Home Assistant
-- **Wecker:** in Home Assistant oder der Weboberfläche gestellt, mit Sonnenaufgang auf dem Ring, lauter werdendem Ton und Schlummern. Er läuft auf dem Gateway selbst
+- **Wecker:** in Home Assistant oder der Weboberfläche gestellt, mit Sonnenaufgang auf dem Ring, lauter werdendem Ton und Schlummern. Schlummern und beenden geht mit der Taste und in Home Assistant. Er läuft auf dem Gateway selbst
 - **Sensoren:** Helligkeit in Lux (vorläufige Werte, auf Wunsch abgeglichen), Taster (einfach, doppelt, lang), Zigbee-Netz, Diagnosewerte
 - **Taster ohne Home Assistant:** beendet Alarmtöne und den Wecker, schaltet auf Wunsch das Licht
 - **Home Assistant:** direkt über das Protokoll von ESPHome (verschlüsselt) oder über MQTT mit Discovery
@@ -42,15 +42,15 @@ Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Mes
 | Siren | `sweep` | Sirene | 60 s |
 | Fast siren | `yelp` | Schnelle Sirene | 60 s |
 | Two-tone horn | `hilo` | Martinshorn | 60 s |
-| Air raid siren | `airraid` | Luftalarm | 60 s |
 | Beep | `beep` | Piepton | 60 s |
 | Alarm clock | `clock` | Wecker | 60 s |
 | Doorbell | `doorbell` | Türklingel | einmal |
 | Knock on the door | `knock` | Türklopfen | einmal |
+| Barking dog | `dog` | Bellender Hund, viermal | einmal |
+| Crowing rooster | `rooster` | Krähender Hahn | einmal |
 | Gong | `gong` | Gong | einmal |
 | Reminder | `reminder` | Erinnerung | einmal |
 | Confirmation | `ok` | Bestätigung | einmal |
-| Error | `error` | Fehler | einmal |
 
 Eigene Töne erscheinen unter ihrem Namen in derselben Liste und spielen ohne Dauer einmal. Ohne Browser: `POST /tone?name=...` mit Rohdaten (22050 Hz, mono, 16 Bit, Little Endian) und dem Header `X-DGW: 1`.
 
@@ -128,6 +128,7 @@ python3 tests/test_docs.py
 | `tools/swd_sichern.py` | Flash bis zum Ende der zweiten Bank per SWD sichern, für den Notfall |
 | `tools/swd_basis.py`, `tools/schnell/` | gemeinsamer Teil und das kleine Leseprogramm für den Chip |
 | `tools/make_page.py` | baut die Weboberfläche in die Firmware ein, mit den englischen Texten |
+| `tools/make_sounds.py` | baut die Aufnahmen aus `app/sounds` in die Firmware ein |
 | `zigbee/bauen.py` | baut die Router-Firmware des Zigbee-Chips |
 | `tools/check_mrvl.py` | prüft die fertige Firmware auf Aufbau |
 | `tools/signieren.py` | Schlüssel erzeugen, Firmware signieren und prüfen |

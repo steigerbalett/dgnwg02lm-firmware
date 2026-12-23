@@ -2,6 +2,13 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.4
+
+- **Snooze and stop the alarm clock from Home Assistant:** There are two new buttons for it, "Snooze alarm" and "Stop alarm", directly and over MQTT. It snoozes for the time under "Snooze", with 0 for 9 minutes. "Stop alarm" also works while only the light has started, then the alarm does not ring this time. The days to come stay as they are
+- **New sounds:** a barking dog (Barking dog, `dog`) and a crowing rooster (Crowing rooster, `rooster`), both real recordings
+- **Removed:** Air raid siren (`airraid`) and Error (`error`). Automations with these sounds need another one, otherwise they stay silent, over MQTT you hear "Alarm". If one of them was set as the alarm sound, "Alarm clock" rings now, for the warnings it is "Alarm"
+- The guide shows an automation that lets you snooze or stop the alarm from your phone
+
 ## 0.9.3
 
 - **Home Assistant in English:** Names, sounds, effects, alarm days and states are now English there, directly and over MQTT. The entities keep their IDs and their history, only newly added gateways get English IDs

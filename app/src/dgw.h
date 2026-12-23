@@ -130,7 +130,7 @@ enum { WAKE_REST, WAKE_LIGHT_UP, WAKE_RING, WAKE_SNOOZING };
 void wake_init(void);
 void wake_step(uint32_t now);	/* once per second */
 void wake_changed(void);	/* after new settings in cfg */
-int wake_set(const char *key, const char *value);	/* or one as text */
+int wake_set(const char *key, const char *value);	/* or one as text, or a button */
 void wake_try(int on);		/* rings now, or ends */
 int wake_button(void);		/* 1 = the press was for the alarm clock */
 int wake_state(void);

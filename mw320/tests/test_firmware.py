@@ -6,7 +6,7 @@ Aufruf: test_firmware.py <out> <Teil>     (root, unicorn, aioesphomeapi, vorher 
 Teile: einrichten (zuerst, die anderen nehmen dessen Einstellungen), ha, zigbee, zigbee_ha, update, github, rueckfall, wlan, initial, gross, gross_b, dauer, wecker.
 Mit verschiedenen DGW_NR=0..9 gleichzeitig. DGW_ALIGN=1 prueft auch die Ausrichtung im Speicher (langsamer).
 DGW_RUNDEN=40 macht den Teil dauer laenger."""
-import asyncio, base64, datetime, hashlib, json, multiprocessing, os, queue, re, select, socket, struct, sys, tempfile, threading, time, urllib.request, zoneinfo
+import asyncio, base64, datetime, hashlib, json, multiprocessing, os, queue, re, select, socket, struct, sys, tempfile, threading, time, urllib.request, wave, zoneinfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -30,6 +30,17 @@ def device(flash, img, out, cmd, pcm, first, lost):
     for k, v in first:
         cmd.put((k, v))
     w.run()
+
+
+def recording(name):
+    with wave.open(f"{HERE}/../../app/sounds/{name}.wav") as f:
+        return struct.unpack(f"<{f.getnframes()}h", f.readframes(f.getnframes()))
+
+
+def like(a, b):
+    """wie sehr sich zwei Toene gleichen, 1 = ganz"""
+    ab, aa, bb = (sum(x * y for x, y in zip(p, q)) for p, q in ((a, b), (a, a), (b[:len(a)], b)))
+    return ab / (aa * bb) ** 0.5 if len(b) >= len(a) and bb else 0
 
 
 def newer(fw):
@@ -362,6 +373,15 @@ async def part_ha():
     ok = await wait(d, lambda: st[k["wecker_klingelt"]].state and st[by["sirene"]].state, 8)
     c.switch_command(k["wecker"], False)
     expect(ok and await wait(d, lambda: not st[k["wecker_klingelt"]].state and not st[by["sirene"]].state, 8), "  klingelt zur Probe, Ausschalten beendet ihn")
+    n = d.mark()
+    await web("/test/wake?on=1", b"")
+    ok = await wait(d, lambda: st[k["wecker_klingelt"]].state, 8)
+    c.button_command(by["wecker_schlummern"])
+    ok = ok and await wait(d, lambda: not st[k["wecker_klingelt"]].state and not st[by["sirene"]].state, 8)
+    s = json.loads((await web("/status"))[1])
+    c.button_command(by["wecker_beenden"])
+    await sleep(2.5)
+    expect(ok and s["wake"] == 3 and json.loads((await web("/status"))[1])["wake"] == 0 and not d.find("start", since=n), "  mit den Knoepfen in Home Assistant schlummern und beenden")
     # der Taster beendet den Alarm und schaltet das Licht
     S, B = by["sirene"], by["taster"]
 
@@ -671,7 +691,7 @@ async def part_wecker():
     red = lambda since: [e[2][1] for e in d.lines[since:] if e[1] == "pwm" and e[2][0] == 3]
     expect(await wait(d, lambda: "ringing" in status(), 20), f"Wecker im MQTT-Server: {status()}")
     conf = {t: json.loads(p) for t, p in broker.got.items() if t.endswith("/config") and p}
-    expect(sum("/wake_" in t for t in conf) == 8 and "dgw/a1b2c3/wake/+" in broker.subs and broker.will, f"{len(conf)} Entitaeten, {len(broker.subs)} Themen bestellt")
+    expect(sum("/wake_" in t for t in conf) == 10 and "dgw/a1b2c3/wake/+" in broker.subs and broker.will, f"{len(conf)} Entitaeten, {len(broker.subs)} Themen bestellt")
     for _ in range(20):
         s = json.loads((await web("/status"))[1])
         if "time" in s:
@@ -704,6 +724,25 @@ async def part_wecker():
         broker.send("dgw/a1b2c3/wake/" + k, v)
     want = {"on": "ON", "time": "05:45:00", "days": "Daily", "ringing": "OFF", "tone": "Gong", "volume": 35, "light": 0, "snooze": 9}
     expect(await wait(d, lambda: json.loads(status()) == want, 10), f"  aus Home Assistant neu gestellt: {status()}")
+    await web("/test/wake?on=1", b"")
+    ok = await wait(d, lambda: json.loads(status())["ringing"] == "ON", 8)
+    broker.send("dgw/a1b2c3/wake/snooze_now", "PRESS")
+    ok = ok and await wait(d, lambda: json.loads(status())["ringing"] == "OFF", 8)
+    s = json.loads((await web("/status"))[1])
+    broker.send("dgw/a1b2c3/wake/stop", "PRESS")
+    await sleep(2.5)
+    expect(ok and s["wake"] == 3 and json.loads((await web("/status"))[1])["wake"] == 0 and json.loads(status()) == want, "  schlummern und beenden aus Home Assistant")
+    for name, sec in (("dog", 4), ("rooster", 5)):
+        pcm = os.path.getsize(d.pcm)
+        broker.send("dgw/a1b2c3/siren/set", json.dumps({"state": "ON", "tone": name, "volume_level": 0.5}))
+        await sleep(sec)
+        with open(d.pcm, "rb") as f:
+            f.seek(pcm)
+            b = f.read()
+        v = struct.unpack(f"<{len(b) // 2}h", b[:len(b) & ~1])
+        a = next((i for i, x in enumerate(v) if x), 0)      # die ersten Werte der Aufnahme sind fast 0
+        near = max(like(recording(name), v[i::4]) for i in range(max(0, a - 40), a + 8))
+        expect(near > 0.98, f"  Ton {name}: gleicht der Aufnahme zu {near * 100:.1f} %")
     n = d.mark()
     await web("/reboot", b"")
     expect(await d.until("start", since=n, sec=15) and await joined(d, n), "Neustart")

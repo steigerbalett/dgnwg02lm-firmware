@@ -185,12 +185,14 @@ Der Ring wird langsam hell wie bei einem Sonnenaufgang, dann erklingt der Ton un
 | Alarm time | Weckzeit, Stunde und Minute |
 | Alarm days | Once (einmal), Daily (täglich), Monday to Friday, Saturday and Sunday. "Other days" steht dort, wenn du in der Weboberfläche andere gewählt hast |
 | Alarm ringing | klingelt gerade, für Automationen, zum Beispiel für die Rollläden |
+| Snooze alarm | Knopf: Ton aus, nach der Zeit unter "Snooze" klingelt er noch einmal. Steht dort 0, sind es 9 Minuten |
+| Stop alarm | Knopf: beendet den Wecker, auch beim Schlummern. Läuft erst das Licht, geht es aus, und er klingelt diesmal nicht |
 | Alarm sound | Weckton, alle Töne, auch eigene |
 | Alarm volume | Lautstärke des Weckers, gilt auch nachts, der Nachtmodus dämpft sie nicht |
 | Wake-up light | Wecklicht: so viele Minuten vor der Weckzeit beginnt das Licht, 0 = erst mit dem Ton |
 | Snooze | Schlummern: 0 = ein Druck auf die Taste beendet den Wecker. Sonst klingelt er nach so vielen Minuten noch einmal, ein zweiter Druck beendet ihn |
 
-Ohne Tastendruck hört er nach 10 Minuten auf. "Once" schaltet sich danach von selbst aus.
+Ohne Tastendruck hört er nach 10 Minuten auf. "Once" schaltet sich danach von selbst aus. Die beiden Knöpfe ändern nichts an den nächsten Tagen, und wenn nichts klingelt, tut "Snooze alarm" nichts.
 
 Das Gateway weckt selbst, auch wenn WLAN oder Home Assistant gerade fehlen. **Nach einem Stromausfall kennt es die Uhrzeit nicht mehr** und holt sie von Home Assistant, sonst nach 2 Minuten von einem Zeitserver im Internet. Erst dann kann es wieder wecken. Bis zu 5 Minuten nach der Weckzeit holt es den Wecker nach. Verlass dich bei wichtigen Terminen nicht nur auf diesen Wecker.
 
@@ -201,6 +203,40 @@ target:
   entity_id: time.xiaomi_gateway_2_alarm_time
 data:
   time: "06:30:00"
+```
+
+```yaml
+# klingelt der Wecker, kommt eine Nachricht mit zwei Knöpfen aufs Handy
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.xiaomi_gateway_2_alarm_ringing
+    to: "on"
+actions:
+  - action: notify.mobile_app_dein_handy
+    data:
+      message: Der Wecker klingelt.
+      data:
+        actions:
+          - action: WECKER_SCHLUMMERN
+            title: Schlummern
+          - action: WECKER_BEENDEN
+            title: Beenden
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: WECKER_SCHLUMMERN
+        id: snooze_alarm
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: WECKER_BEENDEN
+        id: stop_alarm
+    timeout: "00:10:00"
+    continue_on_timeout: false
+  - action: button.press
+    target:
+      entity_id: "button.xiaomi_gateway_2_{{ wait.trigger.id }}"
 ```
 
 Über MQTT braucht die Weckzeit Home Assistant ab 2026.5. Mit älteren Fassungen stellst du sie in der Weboberfläche. Die Uhrzeit kommt dann immer vom Zeitserver, Server und Zeitzone stehen unter **Einstellungen > Uhrzeit**.

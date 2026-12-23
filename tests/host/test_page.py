@@ -8,6 +8,7 @@ import sys
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..")
 sys.path.insert(0, os.path.join(R, "tools"))
 import make_page
+import make_sounds
 
 # woertlich gleich in beiden Sprachen, oder kein Text fuer Menschen
 SAME = {"Name", "Port", "Hostname", "Status", "System", "Home Assistant", "Firmware", "Zigbee", "DE", "EN", "Deutsch", "English", "Gateway",
@@ -134,4 +135,5 @@ wrong = sorted(t for k in en for t, e in en[k].items() if t.count("{}") != e.cou
 expect(not wrong, f"gleich viele Werte in beiden Sprachen {wrong or ''}")
 for name, source in make_page.FILES.items():
     expect(make_page.current(name), f"{name} ist aktuell (sonst: python3 tools/make_page.py)")
+expect(make_sounds.current(), "recorded.h ist aktuell (sonst: python3 tools/make_sounds.py)")
 sys.exit(fails != 0)

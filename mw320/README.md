@@ -10,7 +10,7 @@ Der Code der Firmware liegt in `../app`. Hier ist alles, was sie mit dem Marvell
 | FreeRTOS | FreeRTOS-Kernel V10.4.3-LTS-Patch-3, FPU wird benutzt |
 | Netzwerk | lwIP 2.2.1 |
 | Firmware des WLAN-Chips | 14.88.36.p135, steckt gepackt in der `.bin` und passt genau zum Treiber daneben |
-| Größe | 550 KB, Initial-Version 397 KB, Platz ist für je 1024 KB |
+| Größe | 566 KB, Initial-Version 397 KB, Platz ist für je 1024 KB |
 
 ## Wenn eine neue Firmware nicht läuft
 

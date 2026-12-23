@@ -1,5 +1,5 @@
 /* erzeugt von tools/make_page.py aus app/web/, nicht von Hand aendern */
-#define TEXTS 142
+#define TEXTS 143
 #define VALUES 5
 static const char *const texts[TEXTS][2] = {
 { "Gerade wird ein Update installiert",
@@ -212,14 +212,16 @@ static const char *const texts[TEXTS][2] = {
   "Fast siren" },
 { "Martinshorn",
   "Two-tone horn" },
-{ "Luftalarm",
-  "Air raid siren" },
 { "Piepton",
   "Beep" },
 { "T\303\274rklingel",
   "Doorbell" },
 { "T\303\274rklopfen",
   "Knock on the door" },
+{ "Bellender Hund",
+  "Barking dog" },
+{ "Kr\303\244hender Hahn",
+  "Crowing rooster" },
 { "Erinnerung",
   "Reminder" },
 { "Best\303\244tigung",

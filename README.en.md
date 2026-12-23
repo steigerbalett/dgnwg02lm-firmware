@@ -24,7 +24,7 @@ Confirmed on the device with 0.8.x: start, Wi-Fi, web interface, sound and the m
 
 - **Light:** RGB ring with steady light, blink, fast blink, flash, pulse, SOS and rainbow. The state survives a restart
 - **Sound:** 14 built-in tones, up to 8 of your own with 41 seconds each (upload in the browser; 7 once a firmware of more than 600 KB has been installed), speech output from Home Assistant
-- **Alarm clock:** set in Home Assistant or in the web interface, with a sunrise on the ring, a tone that gets louder, and snooze. It runs on the gateway itself
+- **Alarm clock:** set in Home Assistant or in the web interface, with a sunrise on the ring, a tone that gets louder, and snooze. You snooze and stop it with the button and in Home Assistant. It runs on the gateway itself
 - **Sensors:** brightness in lux (preliminary values, can be calibrated), button (single, double, long), Zigbee network, diagnostic values
 - **Button without Home Assistant:** ends alarm sounds and the alarm clock, switches the light if you want
 - **Home Assistant:** directly over the protocol of ESPHome (encrypted) or over MQTT with discovery
@@ -44,15 +44,15 @@ Confirmed on the device with 0.8.x: start, Wi-Fi, web interface, sound and the m
 | Siren | `sweep` | rises once per second | 60 s |
 | Fast siren | `yelp` | fast up and down | 60 s |
 | Two-tone horn | `hilo` | two tones, as the German police | 60 s |
-| Air raid siren | `airraid` | slowly up and down | 60 s |
 | Beep | `beep` | short beeps | 60 s |
 | Alarm clock | `clock` | alarm clock | 60 s |
 | Doorbell | `doorbell` | doorbell | once |
 | Knock on the door | `knock` | knock on the door | once |
+| Barking dog | `dog` | a dog, four barks | once |
+| Crowing rooster | `rooster` | a rooster crows | once |
 | Gong | `gong` | gong | once |
 | Reminder | `reminder` | reminder | once |
 | Confirmation | `ok` | confirmation | once |
-| Error | `error` | error | once |
 
 Your own tones appear under their names in the same list and play once if no duration is given. Without a browser: `POST /tone?name=...` with raw data (22050 Hz, mono, 16 bit, little endian) and the header `X-DGW: 1`.
 
@@ -130,6 +130,7 @@ python3 tests/test_docs.py
 | `tools/swd_sichern.py` | back up the flash up to the end of the second bank over SWD, for emergencies |
 | `tools/swd_basis.py`, `tools/schnell/` | common part and the small reading program for the chip |
 | `tools/make_page.py` | builds the web interface into the firmware, with the English texts |
+| `tools/make_sounds.py` | builds the recordings from `app/sounds` into the firmware |
 | `zigbee/bauen.py` | builds the router firmware of the Zigbee chip |
 | `tools/check_mrvl.py` | checks the structure of the finished firmware |
 | `tools/signieren.py` | create keys, sign and check firmware |

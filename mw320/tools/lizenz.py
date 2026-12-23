@@ -44,6 +44,10 @@ if mini == "0":
         ("BearSSL, MIT License", text(os.path.join(os.path.dirname(own), "../app/bearssl/LICENSE.txt"))),
         ("Numbers of messages and fields from api.proto of aioesphomeapi, MIT License",
          "Copyright (c) 2018 Otto Winter\n\nThe terms are those of the MIT License as printed above for BearSSL."),
+        ("Recordings of a dog and a rooster",
+         "Excerpts from \"Dog Barks.wav\" by UnderlinedDesigns (https://freesound.org/s/191687/) and\n\"Cock-a-doodle-doo\" by cocoricosound "
+         "(https://freesound.org/s/208021/), both CC0 1.0. Taken from ESC-10,\npart of ESC-50 by Karol J. Piczak (https://github.com/karolpiczak/ESC-50), "
+         "Creative Commons Attribution 3.0\nUnported (https://creativecommons.org/licenses/by/3.0/). Shortened, filtered, resampled and compressed."),
     ]
 parts += [("newlib, C library of the toolchain. The GNU licenses named in this text apply to parts that are not in the "
            "Firmware.\nlibgcc is used under the GCC Runtime Library Exception.", newlib())]

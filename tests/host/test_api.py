@@ -213,7 +213,7 @@ async def encryption(log):
     L = next(e for e in ents if e.object_id == "licht").key
     n.light_command(L, state=True, rgb=(0.0, 1.0, 0.0), brightness=1.0)
     await asyncio.sleep(0.4)
-    expect(i.name == "dgw-a1b2c3" and not i.api_encryption_provisionable and len(ents) == 22 and st[L].green == 1 and "rgb=0,255,0" in log[-1], "verschluesselt: Liste, Zustand, Licht")
+    expect(i.name == "dgw-a1b2c3" and not i.api_encryption_provisionable and len(ents) == 24 and st[L].green == 1 and "rgb=0,255,0" in log[-1], "verschluesselt: Liste, Zustand, Licht")
     expect(status()["enc"] == 1 and status()["cfg"]["key_set"] == 1, "Status: verschluesselt")
     n._connection.send_message(TextCommandRequest(state="x" * 3000))
     n.light_command(L, state=False)
@@ -447,6 +447,7 @@ async def github():
 
 
 WAKE = ("wecker", "weckzeit", "wecktage", "wecker_klingelt", "weckton", "wecker_lautstaerke", "wecklicht", "schlummern")
+PRESS = ("wecker_schlummern", "wecker_beenden")
 
 
 async def wake(sim, log):
@@ -477,7 +478,7 @@ async def wake(sim, log):
     by, st, ev = {e.object_id: e for e in ents}, {}, []
     c.subscribe_states(lambda s: (ev.append if isinstance(s, E.Event) else lambda x: st.__setitem__(x.key, x))(s))
     await asyncio.sleep(0.4)
-    k = {n: by[n].key for n in (*WAKE, "sirene")}
+    k = {n: by[n].key for n in (*WAKE, *PRESS, "sirene")}
     val = lambda n: st[k[n]].state
     peak = lambda x: max(map(abs, x))
     sun = lambda: [x for x in log if x.startswith("SONNE")][-1]
@@ -521,6 +522,21 @@ async def wake(sim, log):
     expect(await until(lambda: val("wecker_klingelt")), "  Ausprobieren in der Weboberflaeche")
     c.switch_command(k["sirene"], False)
     expect(await until(lambda: status()["wake"] == 0 and not val("wecker_klingelt")), "  Sirene in Home Assistant aus: beendet")
+    expect([(type(by[n]).__name__, by[n].name, by[n].entity_category) for n in PRESS] == [("ButtonInfo", n, 0) for n in ("Snooze alarm", "Stop alarm")], "  zwei Knoepfe: " + ", ".join(by[n].name for n in PRESS))
+    web("/test/wake?on=1")
+    await until(lambda: val("wecker_klingelt"))
+    c.button_command(k["wecker_schlummern"])
+    expect(await until(lambda: not val("wecker_klingelt") and not val("sirene")) and status()["wake"] == 3, "  Schlummern in Home Assistant: der Ton ist aus")
+    c.button_command(k["wecker_beenden"])
+    expect(await until(lambda: status()["wake"] == 0 and sun() == "SONNE 0"), "  Beenden in Home Assistant")
+    web("/test/wake?on=1")
+    await until(lambda: val("wecker_klingelt"))
+    c.button_command(k["wecker_beenden"])
+    expect(await until(lambda: status()["wake"] == 0 and not val("wecker_klingelt") and not val("sirene")), "  auch gleich, ohne Schlummern")
+    n = log.count("Neustart")
+    c.button_command(4711)
+    await asyncio.sleep(1.5)
+    expect(log.count("Neustart") == n and status()["wake"] == 0, "  ein unbekannter Knopf startet das Gateway nicht neu")
     c.select_command(k["wecktage"], "Other days")
     c.select_command(k["weckton"], "gibt es nicht")
     c.number_command(k["wecklicht"], 61)
@@ -569,9 +585,9 @@ async def main():
     expect(i.name == "dgw-a1b2c3" and i.mac_address == "04:CF:8C:A1:B2:C3" and i.esphome_version == VERSION and i.api_encryption_supported and i.api_encryption_provisionable and i.webserver_port == 80, f"Geraet: {i.name} {i.mac_address} {i.model} {i.manufacturer} {i.friendly_name} API {c.api_version}")
     ents, svcs = await c.list_entities_services()
     by = {e.object_id: e for e in ents}
-    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "firmware", "zigbee_update", *WAKE} and len(svcs) == 4 and all(e.name.isascii() for e in ents), "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
+    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "firmware", "zigbee_update", *WAKE, *PRESS} and len(svcs) == 4 and all(e.name.isascii() for e in ents), "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
     expect(by["licht"].effects == ["Steady", "Blink", "Fast blink", "Flash", "Pulse", "SOS", "Rainbow"] and by["licht"].supported_color_modes == [35], f"Effekte {by['licht'].effects}")
-    expect(len(by["ton"].options) == 14 and "Knock on the door" in by["ton"].options and all(o.isascii() for o in by["ton"].options), f"Toene {by['ton'].options}")
+    expect(len(by["ton"].options) == 14 and {"Knock on the door", "Barking dog", "Crowing rooster"} < set(by["ton"].options) and all(o.isascii() for o in by["ton"].options), f"Toene {by['ton'].options}")
     f = by["lautsprecher"].supported_formats
     expect([(x.format, x.sample_rate, x.num_channels, x.purpose, x.sample_bytes) for x in f] == [("wav", 22050, 1, 0, 2), ("wav", 22050, 1, 1, 2)], f"Formate, Funktionen {E.MediaPlayerEntityFeature(by['lautsprecher'].feature_flags)!r}")
     off = {e.object_id for e in ents if e.disabled_by_default}

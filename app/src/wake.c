@@ -12,11 +12,12 @@
 #define RING_S   600		/* ends by itself after 10 minutes */
 #define LATE_S   300		/* after a restart it still rings that late */
 #define DIM      60		/* light of 255 while it snoozes */
+#define SNOOZE   9		/* minutes from Home Assistant if none are set */
 
 static volatile int phase = WAKE_REST;
 static volatile uint32_t from;	/* only alarms from this time on */
 static volatile int wish;
-enum { WISH_NONE, WISH_RING, WISH_END };
+enum { WISH_NONE, WISH_RING, WISH_SNOOZE, WISH_END };
 
 /* bit 0 = Sunday, 0 = only once */
 static const struct { int days; const char *name; } sets[] = {
@@ -43,7 +44,7 @@ int wake_tone(void)
 {
 	int no = siren_find(cfg.wk_tone);
 
-	return no < 0 ? 0 : no;
+	return no < 0 ? siren_find("clock") : no;	/* what siren_wake() does */
 }
 
 int wake_state(void)
@@ -89,11 +90,20 @@ void wake_try(int on)
 	wish = on ? WISH_RING : WISH_END;
 }
 
-/* one setting as text, -1 = that is not possible */
+/* one setting as text, -1 = that is not possible. "snooze_now" and "stop" are the
+ * buttons in Home Assistant, they change nothing for the days to come. */
 int wake_set(const char *key, const char *v)
 {
 	int n = atoi(v), i, h, m;
 
+	if (!strcmp(key, "snooze_now")) {
+		wish = WISH_SNOOZE;
+		return 0;
+	}
+	if (!strcmp(key, "stop")) {
+		wish = WISH_END;
+		return 0;
+	}
 	if (!strcmp(key, "on")) {
 		cfg.wk_on = !strcmp(v, "ON");
 	} else if (!strcmp(key, "time")) {	/* hh:mm, maybe with seconds */
@@ -169,16 +179,21 @@ static void end(void)
 	show(WAKE_REST, 0);
 }
 
+static void snooze(uint32_t now)
+{
+	wmprintf("[wecker] schlummert\r\n");
+	show(WAKE_SNOOZING, DIM);	/* before the tone ends */
+	siren_stop();
+	since = now;
+}
+
 /* The button goes down: the first time it snoozes, if that is switched on, then
  * it ends. 1 = the press was for the alarm clock. Light alone does not count,
  * or somebody would switch the alarm off without noticing. */
 int wake_button(void)
 {
 	if (phase == WAKE_RING && cfg.wk_snooze) {
-		wmprintf("[wecker] schlummert\r\n");
-		show(WAKE_SNOOZING, DIM);	/* before the tone ends */
-		siren_stop();
-		since = os_ticks_to_msec(os_ticks_get());
+		snooze(os_ticks_to_msec(os_ticks_get()));
 		return 1;
 	}
 	if (phase != WAKE_RING && phase != WAKE_SNOOZING)
@@ -192,16 +207,17 @@ static void rest(uint32_t now)
 	uint32_t t = clock_now(), at = 0, lead = cfg.wk_light * 60, x;
 
 	if (t && cfg.wk_on) {
-		/* the clock was wrong and has been put right */
-		if (from > t + LATE_S)
+		/* The clock was wrong and has been put right. While it gets
+		 * light the next alarm may already be over, see end() */
+		if (from > t + lead + LATE_S)
 			from = t;
 		at = next(from + LATE_S > t ? from : t - LATE_S);
 	}
+	rung = cfg.wk_time;
+	due = at;
 	if (!at) {
 		show(WAKE_REST, 0);
 	} else if (t >= at) {
-		rung = cfg.wk_time;
-		due = at;
 		ring(now);
 	} else if (at - t <= lead) {
 		x = (lead - (at - t)) * 1000 / lead;	/* slow at first */
@@ -221,14 +237,19 @@ void wake_step(uint32_t now)
 		if (w == WISH_END) {
 			end();
 		} else if (phase == WAKE_SNOOZING) {
-			if (now - since >= cfg.wk_snooze * 60000u)
+			if (now - since >= (cfg.wk_snooze ? cfg.wk_snooze :
+							    SNOOZE) * 60000u)
 				ring(now);
+		} else if (w == WISH_SNOOZE) {
+			snooze(now);
 		} else if (now - since >= RING_S * 1000u) {
 			end();
 		} else if (now - since > 1500 && !siren_active() &&
 			   audio_result() >= 0) {
 			end();		/* the tone was stopped elsewhere */
 		}		/* no sound at all: at least the light stays */
+	} else if (w == WISH_END && phase == WAKE_LIGHT_UP && cfg.wk_on) {
+		end();			/* already up, this one does not ring */
 	} else if (w == WISH_RING) {
 		rung = -1;
 		ring(now);

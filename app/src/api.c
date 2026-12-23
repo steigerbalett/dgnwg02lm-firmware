@@ -52,7 +52,8 @@ enum { K_LIGHT = 1, K_MEDIA, K_TONE, K_SIREN, K_LUX, K_BUTTON, K_RESTART,
 	K_ACTION, K_SIGNAL, K_RSSI, K_UPTIME, K_LOSSES, K_REASON, K_UPDATE,
 	K_ZIGBEE, K_ZB_NET, K_ZB_CHANNEL, K_ZB_UPDATE,
 	K_WAKE, K_WAKE_TIME, K_WAKE_DAYS, K_WAKE_TONE, K_WAKE_VOL,
-	K_WAKE_LIGHT, K_WAKE_SNOOZE, K_RINGING, K_PLAY, K_LIGHT_SIGNAL };
+	K_WAKE_LIGHT, K_WAKE_SNOOZE, K_RINGING, K_PLAY, K_LIGHT_SIGNAL,
+	K_WAKE_LATER, K_WAKE_STOP };
 
 static struct client {
 	int fd;			/* -1 = free */
@@ -354,6 +355,14 @@ static void list_number(struct client *c, uint32_t key, const char *id,
 }
 
 /* the alarm clock */
+static void list_button(struct client *c, uint32_t key, const char *id,
+			const char *name, const char *icon)
+{
+	info(key, id, name);
+	w_str(5, icon);
+	end(c, M_L_BUTTON);
+}
+
 static void list_wake(struct client *c)
 {
 	const char *s;
@@ -374,6 +383,10 @@ static void list_wake(struct client *c)
 	info(K_RINGING, "wecker_klingelt", "Alarm ringing");
 	w_str(8, "mdi:alarm-bell");
 	end(c, M_L_BINARY);
+	list_button(c, K_WAKE_LATER, "wecker_schlummern", "Snooze alarm",
+		    "mdi:alarm-snooze");
+	list_button(c, K_WAKE_STOP, "wecker_beenden", "Stop alarm",
+		    "mdi:alarm-off");
 	list_tones(c, K_WAKE_TONE, "weckton", "Alarm sound", 1);
 	list_number(c, K_WAKE_VOL, "wecker_lautstaerke", "Alarm volume",
 		    "mdi:volume-high", "%", 100);
@@ -841,6 +854,24 @@ static void cmd_clock(const uint8_t *p, const uint8_t *e)
 		wake_set("time", s);
 }
 
+static void cmd_button(const uint8_t *p, const uint8_t *e)
+{
+	struct field f;
+	uint32_t key = 0;
+
+	while (r_field(&p, e, &f))
+		if (f.no == 1)
+			key = f.v;
+	if (key == K_WAKE_LATER) {
+		wake_set("snooze_now", "");
+	} else if (key == K_WAKE_STOP) {
+		wake_set("stop", "");
+	} else if (key == K_RESTART) {
+		restart_note(WHY_BUTTON);
+		reboot_later(1000);
+	}
+}
+
 static void cmd_action(const uint8_t *p, const uint8_t *e)
 {
 	struct field f, g;
@@ -1068,8 +1099,7 @@ static void message(struct client *c, uint32_t type, const uint8_t *p, int n)
 		cmd_update(p, e);
 		break;
 	case M_C_BUTTON:
-		restart_note(WHY_BUTTON);
-		reboot_later(1000);
+		cmd_button(p, e);
 		break;
 	default:		/* logs and so on: nothing to do */
 		return;

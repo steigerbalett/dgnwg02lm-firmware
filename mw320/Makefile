@@ -9,7 +9,7 @@ AWS ?= $(FREMD)/amazon-freertos
 KERNEL ?= $(FREMD)/FreeRTOS-Kernel
 LWIP ?= $(FREMD)/lwip
 MQTT ?= $(FREMD)/paho.mqtt.embedded-c
-VERSION ?= 0.9.3
+VERSION ?= 0.9.4
 # updates from the releases of this repo, only with the public key for their signature
 # (tools/signieren.py). The tests have a key of their own.
 REPO ?= steigerbalett/dgnwg02lm-firmware

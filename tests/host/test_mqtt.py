@@ -18,7 +18,7 @@ for t, p in lines[:cut]:
         continue
     sent[t] = json.loads(p) if p[:1] == "{" else p
 conf = {t: c for t, c in sent.items() if t.endswith("/config")}
-expect(len(conf) == 23 and all(c["dev"]["ids"] == ["dgw_a1b2c3"] for c in conf.values()), f"{len(conf)} Entitaeten, alle Nachrichten lesbar")
+expect(len(conf) == 25 and all(c["dev"]["ids"] == ["dgw_a1b2c3"] for c in conf.values()), f"{len(conf)} Entitaeten, alle Nachrichten lesbar")
 expect(len({c["uniq_id"] for c in conf.values()}) == len(conf), "keine Kennung doppelt")
 off = {c["name"] for t, c in conf.items() if c.get("en") is False}
 expect(all(("en" in c) == (c.get("ent_cat") == "diagnostic") for c in conf.values()), "deaktiviert sind genau die Diagnose-Sensoren")
@@ -37,11 +37,13 @@ expect((u["installed_version"], u["latest_version"], u["in_progress"], u["update
 expect("dgw/leer/update" in sent and "dgw/leer/update_zigbee" not in sent, "  Version des Zigbee-Chips unbekannt: nichts melden")
 w = {c["name"]: (t.split("/")[1], c) for t, c in conf.items() if "/wake_" in t}
 s = sent["dgw/a1b2c3/wake"]
-expect({n: x[0] for n, x in w.items()} == {"Alarm clock": "switch", "Alarm time": "time", "Alarm days": "select", "Alarm ringing": "binary_sensor", "Alarm sound": "select", "Alarm volume": "number", "Wake-up light": "number", "Snooze": "number"}, "Wecker: acht Entitaeten")
+expect({n: x[0] for n, x in w.items()} == {"Alarm clock": "switch", "Alarm time": "time", "Alarm days": "select", "Alarm ringing": "binary_sensor", "Alarm sound": "select", "Alarm volume": "number", "Wake-up light": "number", "Snooze": "number", "Snooze alarm": "button", "Stop alarm": "button"}, "Wecker: zehn Entitaeten")
+press = {n: w.pop(n)[1] for n in ("Snooze alarm", "Stop alarm")}
+expect({n: c["cmd_t"] for n, c in press.items()} == {"Snooze alarm": "dgw/a1b2c3/wake/snooze_now", "Stop alarm": "dgw/a1b2c3/wake/stop"} and not any("stat_t" in c or "val_tpl" in c for c in press.values()), "  Schlummern und Beenden sind Knoepfe ohne Zustand")
 expect(all(c["stat_t"] == "dgw/a1b2c3/wake" and c["val_tpl"][13:-2] in s and c.get("cmd_t", "") == ("" if t == "binary_sensor" else "dgw/a1b2c3/wake/" + c["val_tpl"][13:-2]) for t, c in w.values()), "  jede mit Wert und Befehl")
 expect(s == {"on": "ON", "time": "06:05:00", "days": "Monday to Friday", "ringing": "ON", "tone": "Alarm clock", "volume": 60, "light": 15, "snooze": 0}, f"  {s}")
 expect(s["days"] in w["Alarm days"][1]["options"] and s["tone"] in w["Alarm sound"][1]["options"] and "Türgong" in w["Alarm sound"][1]["options"], "  Tage und Ton stehen in der Auswahl")
-expect(sent["befehl"] == "time=07:30:00", "  Weckzeit aus Home Assistant kommt an")
+expect(sent["befehl"] == "time=07:30:00" and sent["knopf"] == "stop=PRESS", "  Weckzeit und Knopf aus Home Assistant kommen an")
 names = {c["name"] for c in conf.values()}
 expect({"Light", "Siren", "Illuminance", "Button", "Restart", "Volume", "Firmware"} < names and all(n.isascii() for n in names), f"alle Namen auf Englisch: {sorted(names)}")
 light = conf["homeassistant/light/dgw_a1b2c3/light/config"]
