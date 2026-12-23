@@ -20,7 +20,6 @@ def child(out, case, other):
         other) if other in ("gleich", "leer", "defekt") else of["dgw-initial-emu"] if other == "initial" else open(other, "rb").read()
     flash = emu.new_flash(of["dgw-emu"], second)
     before = bytes(flash)
-    end = time.time() + float(os.environ["DGW_SEK"])
     starts, w = [], None
 
     def text():
@@ -32,12 +31,16 @@ def child(out, case, other):
 
     def show(e):
         if e[0] == "start":
-            starts.append((e[1]["bank"], e[1]["version"], round(time.time() - T0, 1)))
-        if e[0] == "fremd" or time.time() > end or e[0] == "stand" and starts[-1][0] == "A" and other == "initial":
+            starts.append((e[1]["bank"], e[1]["version"], round(clock(), 1)))
+        if e[0] == "fremd" or clock() > float(os.environ["DGW_SEK"]) or e[0] == "stand" and starts[-1][0] == "A" and other == "initial":
             changed = [hex(a) for a in range(0, len(flash), 4096) if flash[a:a + 4096] != before[a:a + 4096]]
             print(repr({"starts": starts, "text": text(), "geaendert": changed, "schreiben": w.writes}), flush=True)
             os._exit(0)
     T0 = time.time()
+
+    def clock():
+        """nach der Uhr des Geraets, sie geht auf einem langsamen Rechner langsamer"""
+        return time.time() - T0 - (w.lost.value if w else 0)
     w = emu.World(flash, img, show, None, {})
     flash = w.flash
     w.run()
@@ -46,7 +49,7 @@ def child(out, case, other):
 def run(case, other, sec=20, prio="f0", wdt="1"):
     env = dict(os.environ, DGW_KAPUTT=f"dgw-emu:{case}" if case else "", DGW_SEK=str(sec), DGW_WDT=wdt, DGW_PRIO=prio, DGW_NR=str(run.nr % 10))
     run.nr += 1
-    p = subprocess.run([sys.executable, "-W", "ignore", __file__, "--kind", OUT, case or "-", other], capture_output=True, text=True, env=env, timeout=sec + 40)
+    p = subprocess.run([sys.executable, "-W", "ignore", __file__, "--kind", OUT, case or "-", other], capture_output=True, text=True, env=env, timeout=5 * sec + 60)
     try:
         return eval(p.stdout.strip().splitlines()[-1])
     except Exception:

@@ -56,6 +56,7 @@ sudo python3 tests/test_early.py out                # macht den Start an 11 Stel
 ```
 
 - Nötig sind root für eine Netzwerkkarte `tap` und die Python-Pakete aus `../tests/requirements.txt`.
+- Bei einem langsamen oder ausgelasteten Rechner geht die Uhr des nachgebauten Geräts langsamer. Die Tests dauern dann länger, das Ergebnis ist dasselbe.
 - Mit verschiedenen `DGW_NR=0` bis `9` laufen mehrere Teile gleichzeitig.
 - `DGW_PRIO=f0` rechnet mit 4 statt 3 Bits für den Vorrang der Interrupts. Der Chip hat 3, Datenblatt und SDK nennen 4.
 - `tests/test_wlanfw.c` entpackt die WLAN-Firmware mit dem Code des SDK und vergleicht sie mit dem Original.

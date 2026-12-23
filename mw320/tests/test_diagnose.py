@@ -48,7 +48,7 @@ async def test():
     import test_firmware as N
     d = await N.configured()
     N.expect(await N.joined(d), "im Heimnetz")
-    await asyncio.sleep(3)
+    await N.sleep(3)
     ram, code, nv = await d.flash("speicher")
     t = tempfile.mkdtemp()
     try:
@@ -76,7 +76,7 @@ async def test():
         N.expect("[dgw] verbunden, IP" in x and N.NET.encode() not in x.encode() and N.KEY not in x, "letzte Ausgaben, ohne WLAN-Daten")
     finally:
         shutil.rmtree(t)
-    print("FEHLER" if N.FAILS else "ALLES OK: diagnose")
+    print("FEHLER" if N.FAILS else "ALLES OK: diagnose", flush=True)
     os._exit(bool(N.FAILS))
 
 

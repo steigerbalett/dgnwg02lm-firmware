@@ -4,7 +4,7 @@ die Treiber und das WLAN: fake_wlan.c gibt jedes Paket an eine virtuelle Netzwer
 Von dort reden der PC und der echte Client von Home Assistant mit dem Geraet.
 
 Braucht Linux mit /dev/net/tun und root, dazu pip install unicorn."""
-import errno, collections, ctypes, fcntl, threading, hashlib, json, math, os, re, socket, struct, subprocess, sys, time, traceback, zlib
+import errno, collections, ctypes, fcntl, threading, hashlib, json, math, os, re, socket, struct, subprocess, sys, time, traceback, types, zlib
 
 NR = int(os.environ.get("DGW_NR", 0))           # mehrere Tests gleichzeitig: jeder hat seine Nummer
 STA, AP = f"dgw{NR}h", f"dgw{NR}e"              # Netzwerkkarten: Heimnetz, Einrichtungs-WLAN
@@ -419,6 +419,27 @@ class Zigbee:
         self.line.answer(r + bytes((x,)), wait)
 
 
+class Regs:
+    """Immer dieselben Register in einem Zug. Ueber die Python-Funktionen von Unicorn kosten sie die
+    meiste Rechenzeit, und auf einem langsamen Rechner reicht die dann nicht mehr."""
+
+    def __init__(self, chip, names):
+        n = len(names)
+        self.v = (ctypes.c_uint32 * n)()
+        a = ctypes.addressof(self.v)
+        self.args = chip.u._uch, (ctypes.c_int * n)(*(chip.r[x] for x in names)), (ctypes.c_void_p * n)(*range(a, a + 4 * n, 4)), n
+        self.lib = chip.lib
+
+    def read(self):
+        self.lib.uc_reg_read_batch(*self.args)
+        return self.v[:]
+
+    def write(self, v):
+        """der Reihe nach"""
+        self.v[:] = v
+        self.lib.uc_reg_write_batch(*self.args)
+
+
 class Chip:
     """Ein Start des Geraets, vom Einschalten bis zum naechsten Neustart"""
     ICSR, VTOR, AIRCR = 0xED04, 0xED08, 0xED0C
@@ -434,7 +455,6 @@ class Chip:
         self.r = {n: reg(n) for n in "SP LR PC XPSR MSP PSP CONTROL IPSR BASEPRI PRIMASK FPSCR".split()}
         self.r.update({f"R{i}": reg(f"R{i}") for i in range(13)})
         self.r.update({f"S{i}": reg(f"S{i}") for i in range(16)})
-        self.frame = [self.r[n] for n in ("R0", "R1", "R2", "R3", "R12", "LR", "PC")]
         self.sym, self.funcs = {}, []
         for line in subprocess.run(["arm-none-eabi-nm", axf], capture_output=True, text=True, check=True).stdout.splitlines():
             p = line.split()
@@ -445,6 +465,13 @@ class Chip:
         self.funcs.sort()
         u = self.u = U.Uc(U.UC_ARCH_ARM, U.UC_MODE_THUMB | U.UC_MODE_MCLASS)
         u.ctl_set_cpu_model(A.UC_CPU_ARM_CORTEX_M4)
+        self.lib = sys.modules["unicorn.unicorn_py3.unicorn"].uclib
+        self.one, self.word = ctypes.c_uint32(), ctypes.create_string_buffer(4)
+        first, fp = ["R0", "R1", "R2", "R3", "R12", "LR"], [f"S{i}" for i in range(16)] + ["FPSCR"]
+        self.masks = Regs(self, ["IPSR", "BASEPRI", "PRIMASK"])
+        self.now, self.fpu = Regs(self, first + ["PC", "XPSR", "CONTROL", "SP"]), Regs(self, fp)
+        self.into = Regs(self, ["SP", "CONTROL", "IPSR", "LR", "PC"])
+        self.back = {(sp, f): Regs(self, ["IPSR", "CONTROL", sp] + first + f * fp + ["XPSR", "PC"]) for sp in ("PSP", "MSP") for f in (0, 1)}
         for a, s in ((0x100000, 0x60000), (XIP, 0x100000), (XIP + 0x100000, FLASH - 0x100000), (0x20000000, 0x20000), (0x40000000, 0x4000000), (0x44001000, 0x2000), (0x44004000, 0x200C000), (0x46011000, 0x2F000), (0x46041000, 0x7F000), (0x460C1000, 0x9F3F000)):
             u.mem_map(a, s)
         self.spi = Spi(self, bank)
@@ -554,10 +581,12 @@ class Chip:
     # ---- Register und Speicher
 
     def get(self, n):
-        return self.u.reg_read(self.r[n])
+        self.lib.uc_reg_read(self.u._uch, self.r[n], ctypes.byref(self.one))
+        return self.one.value
 
     def set(self, n, v):
-        self.u.reg_write(self.r[n], v)
+        self.one.value = v
+        self.lib.uc_reg_write(self.u._uch, self.r[n], ctypes.byref(self.one))
 
     def arg(self, i):
         return self.get(f"R{i}") if i < 4 else self.r32(self.get("SP") + 4 * (i - 4))
@@ -566,7 +595,9 @@ class Chip:
         return bytes(self.u.mem_read(a, n)) if n else b""
 
     def r32(self, a):
-        return struct.unpack("<I", self.u.mem_read(a, 4))[0]
+        if self.lib.uc_mem_read(self.u._uch, a, self.word, 4):
+            raise Crash(f"Lesen bei {a:#x}")
+        return int.from_bytes(self.word.raw, "little")
 
     def w32(self, a, v):
         self.u.mem_write(a, struct.pack("<I", v & 0xFFFFFFFF))
@@ -630,7 +661,7 @@ class Chip:
         return False
 
     def on_open(self, u, a, size, _):
-        if (self.pend or time.time() > self.until) and not self.get("BASEPRI") and not self.get("PRIMASK") and not self.get("IPSR"):
+        if (self.pend or time.time() > self.until and time.clock_gettime(self.clock) > self.share) and not any(self.masks.read()):
             u.emu_stop()
 
     def on_pair(self, u, a, size, x):
@@ -652,39 +683,26 @@ class Chip:
 
     def enter(self, no):
         """Ausnahme beginnen: Register auf den Stapel, wie es der Chip macht"""
-        c, sp = self.get("CONTROL"), self.get("SP")
-        fp, xpsr = c >> 2 & 1, self.get("XPSR") | 1 << 24
+        *frame, xpsr, c, sp = self.now.read()
         ret = 0xFFFFFFF9 | (4 if c & 2 else 0)
-        frame = list(self.u.reg_read_batch(self.frame)) + [xpsr & ~0x3FF]
-        if fp:
-            frame += [self.get(f"S{i}") for i in range(16)] + [self.get("FPSCR"), 0]
+        frame.append((xpsr | 1 << 24) & ~0x3FF)
+        if c & 4:
+            frame += self.fpu.read() + [0]
             ret &= ~0x10
         new = sp - 4 * len(frame)
         if new & 4:
             new -= 4
             frame[7] |= 1 << 9
         self.u.mem_write(new, struct.pack(f"<{len(frame)}I", *frame))
-        self.set("SP", new)
-        self.set("CONTROL", c & 1)
-        self.set("IPSR", no)
-        self.set("LR", ret)
-        self.set("PC", self.r32(self.vtor + 4 * no))
+        self.into.write([new, c & 1, no, ret, self.r32(self.vtor + 4 * no)])
 
     def leave(self, ret):
         bank = "PSP" if ret & 4 else "MSP"
         sp = self.get(bank)
         n = 8 if ret & 0x10 else 26
         f = struct.unpack(f"<{n}I", self.mem(sp, 4 * n))
-        self.set("IPSR", 0)
-        self.set("CONTROL", self.get("CONTROL") & 1 | (2 if ret & 4 else 0) | (0 if ret & 0x10 else 4))
-        self.set(bank, sp + 4 * n + (4 if f[7] & 1 << 9 else 0))
-        self.u.reg_write_batch(list(zip(self.frame, f[:6])))
-        if n > 8:
-            for i in range(16):
-                self.set(f"S{i}", f[8 + i])
-            self.set("FPSCR", f[24])
-        self.set("XPSR", f[7] & ~0x3FF)
-        self.set("PC", f[6])
+        control = self.get("CONTROL") & 1 | (2 if ret & 4 else 0) | (0 if ret & 0x10 else 4)
+        self.back[bank, int(n > 8)].write([0, control, sp + 4 * n + (4 if f[7] & 1 << 9 else 0), *f[:6], *f[8:25], f[7] & ~0x3FF, f[6]])
 
     # ---- Ablauf
 
@@ -695,7 +713,7 @@ class Chip:
     # Hand, damit nicht gerade die naechste Scheibe beginnt.
 
     def watch(self, clock):
-        lib = ctypes.PyDLL(sys.modules["unicorn.unicorn_py3.unicorn"].uclib._name)
+        lib = ctypes.PyDLL(self.lib._name)
         lib.uc_emu_stop.argtypes = [ctypes.c_void_p]
         while self.alive:
             time.sleep(0.002)
@@ -711,23 +729,32 @@ class Chip:
     def run(self):
         self.set("MSP", 0x20001000)
         self.set("PC", self.entry & ~1)
-        tick, seen, checked = time.time(), 0, 0
         self.alive, self.slice, self.loops = True, None, 0
-        self.clock = time.pthread_getcpuclockid(threading.get_ident())
+        self.clock = self.w.clock = time.pthread_getcpuclockid(threading.get_ident())
+        self.w.mark, self.w.used = time.time(), time.clock_gettime(self.clock)
+        tick, seen, checked = self.w.time(), 0, 0
         threading.Thread(target=self.watch, args=(self.clock,), daemon=True).start()
         while True:
-            now = time.time()
+            now, used = self.w.time(), self.w.used
             if now >= tick:
+                if 15 not in self.pend:
+                    self.since = used
+                off = used - self.since         # so lange sind die Interrupts aus
+                late = now - tick - 0.05
+                if late > 0:        # der Rechner kommt nicht nach: Die Uhr des Geraets bleibt so lange stehen
+                    if off < 0.002:
+                        self.w.lost.value += late
+                        now -= late
+                    else:
+                        tick += late
+                if not off or off > 0.002:      # nach 2 ms fallen auch im Geraet Ticks weg
+                    tick += 0.001
                 if self.scs.get(0xE010, 0) & 1:
-                    if 15 not in self.pend:
-                        self.since = now
-                    elif now - self.since > self.late:
-                        self.late = now - self.since    # so lange waren die Interrupts aus
-                        if self.late > 1:
-                            self.log("absturz", "Interrupts sind aus: " + self.state())
-                            raise Reboot("haengt")
+                    self.late = max(self.late, off)
+                    if off > 1:
+                        self.log("absturz", "Interrupts sind aus: " + self.state())
+                        raise Reboot("haengt")
                     self.pend.add(15)
-                tick = tick + 0.001 if now - tick < 0.05 else now + 0.001
             if now - seen > 0.5:
                 seen = now
                 self.look()
@@ -738,7 +765,7 @@ class Chip:
             for d in self.dev:
                 if d.step() and d.IRQ in self.irqs:
                     self.pend.add(16 + d.IRQ)
-            if self.pend and not self.get("IPSR") and not self.get("BASEPRI") and not self.get("PRIMASK"):
+            if self.pend and not any(self.masks.read()):
                 if self.get("XPSR") & 0x0600FC00:
                     self.go(count=1)    # mitten in einem IT-Block: erst zu Ende
                     continue
@@ -750,7 +777,7 @@ class Chip:
                 if no == 14:
                     self.switched()
                 continue
-            wait = tick - time.time()
+            wait = tick - self.w.time()
             if not self.pend and self.var("xSchedulerRunning") == 1 and self.var("pxCurrentTCB") == self.var("xIdleTaskHandle"):
                 self.go()
                 if self.pend:
@@ -766,21 +793,27 @@ class Chip:
                     n = max(0, min(n, int((min(d.due() for d in self.dev) - self.w.now()) * 1000)) if any(d.due() < math.inf for d in self.dev) else n)
                     self.w32(self.sym["xTickCount"], self.var("xTickCount") + n)
                     self.w.skipped += n / 1000
-                    tick = time.time()
+                    tick = self.w.time()
                 elif wait > 0.0002 and not self.w.fast:
                     self.idle += wait
-                    time.sleep(max(0, tick - time.time()))
+                    wait = max(0, tick - self.w.time())
+                    time.sleep(wait)
+                    self.w.mark += wait
+                    self.w.time(0.001)
                 elif self.w.fast:
                     self.w.skipped += max(0, wait)
-                    tick = time.time()
+                    tick = self.w.time()
             else:
-                self.go(wait)
+                # auch im Rueckstand etwas rechnen, sonst kommt vor lauter Uhrticks keine Aufgabe mehr voran
+                self.go(max(wait, 0), share=0.0006)
 
-    def go(self, sec=0.05, count=0):
+    def go(self, sec=0.05, count=0, share=0):
+        """rechnet sec Sekunden lang, aber mindestens share Sekunden Rechenzeit"""
         pc = self.get("PC")
         self.intr = self.fault = self.last = None
-        self.loops, self.until = 0, time.time() + sec
-        self.slice = self.until, time.clock_gettime(self.clock)
+        used = time.clock_gettime(self.clock)
+        self.loops, self.until, self.share = 0, time.time() + sec, used + share
+        self.slice = self.until, used
         try:
             self.u.emu_start(pc | 1, 0xFFFFFFF0, count=count)
         except self.U.UcError as e:
@@ -982,11 +1015,14 @@ class Chip:
 class World:
     """Alles um den Chip herum: Flash, Netz, Router, Taste. Ueberlebt Neustarts."""
 
-    def __init__(self, flash, images, out, commands=None, wlans=None, pcm=None):
+    def __init__(self, flash, images, out, commands=None, wlans=None, pcm=None, lost=None):
         self.flash, self.images, self.out, self.commands = flash, images, out, commands
         self.wlans = wlans or {}        # {Name: Passwort}
         self.nvram = bytes(0x1000)
         self.fast, self.skipped, self.ticks = False, 0.0, 0
+        self.lost, self.last = types.SimpleNamespace(value=0.0) if lost is None else lost, 0.0    # so viele Sekunden stand die Uhr
+        self.clock = None
+        self.mark = self.used = 0
         self.cause, self.button, self.light = 0, 1, 0
         self.stack, self.heap = {}, None
         self.writes = 0
@@ -997,7 +1033,20 @@ class World:
         self.power()
 
     def now(self):
-        return time.time() + self.skipped
+        self.last = max(self.last, self.time() + self.skipped)
+        return self.last
+
+    def time(self, late=None):
+        """Die Uhr des Rechners, ohne die Zeit, in der andere Programme den Prozessor hatten. So merkt das
+        Geraet nichts von ihnen. late: so spaet darf es nach dem Schlafen sein"""
+        now, used = time.time(), time.clock_gettime(self.clock) if self.clock else 0
+        x = now - self.mark - (used - self.used)
+        if late is not None and x < late or not self.clock:
+            x = 0
+        elif x > 0:
+            self.lost.value += x
+        self.mark, self.used = now, used
+        return now - self.lost.value
 
     def power(self):
         self.rx, self.events = collections.deque(), []

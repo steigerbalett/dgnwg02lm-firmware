@@ -19,14 +19,14 @@ NET, KEY = 'Büro "3" \\ Süd', 'geh"eim\\ß%&+1'
 expect, FAILS = T.expect, T.FAILS
 
 
-def device(flash, img, out, cmd, pcm, first):
+def device(flash, img, out, cmd, pcm, first, lost):
     test = multiprocessing.parent_process()
 
     def show(e):
         if e[0] == "stand" and not test.is_alive():
             os._exit(1)
         out.put((time.time(),) + e)
-    w = emu.World(bytearray(flash), img, show, cmd, {NET: KEY}, pcm)
+    w = emu.World(bytearray(flash), img, show, cmd, {NET: KEY}, pcm, lost)
     for k, v in first:
         cmd.put((k, v))
     w.run()
@@ -55,7 +55,8 @@ class Dev:
             flash[emu.PSM:emu.PSM + len(psm)] = psm
         self.out, self.cmd, self.lines = multiprocessing.Queue(), multiprocessing.Queue(), []
         self.pcm = tempfile.mktemp()
-        self.p = multiprocessing.Process(target=device, args=(flash, self.img, self.out, self.cmd, self.pcm, first), daemon=True)
+        self.lost = multiprocessing.Value("d", 0.0, lock=False)
+        self.p = multiprocessing.Process(target=device, args=(flash, self.img, self.out, self.cmd, self.pcm, first, self.lost), daemon=True)
         self.p.start()
         threading.Thread(target=self.reader, daemon=True).start()
 
@@ -76,8 +77,8 @@ class Dev:
         return [e[2] for e in self.lines if e[1] == "absturz"]
 
     async def until(self, kind, text="", sec=20, since=0):
-        end, n = time.time() + sec, len(self.crashes())
-        while time.time() < end:
+        end, n = clock() + sec, len(self.crashes())
+        while clock() < end:
             e = self.find(kind, text, since)
             if e:
                 return e
@@ -96,12 +97,24 @@ class Dev:
 
 
 T0 = time.time()
+DEVS = []
+
+
+def clock():
+    """Die Fristen laufen nach der Uhr des Geraets. Auf einem langsamen Rechner bleibt sie immer wieder stehen."""
+    return time.time() - sum(d.lost.value for d in DEVS)
+
+
+async def sleep(sec):
+    end = clock() + sec
+    while (left := end - clock()) > 0:
+        await asyncio.sleep(left)
 
 
 def http(path, post=None, host=emu.GW, card=None, head=(), timeout=40):
     """(Status, Inhalt)"""
     s = socket.socket()
-    s.settimeout(timeout)
+    s.settimeout(3 * timeout)       # fuer langsame Rechner
     if card:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, card.encode())
     s.connect((host, 80))
@@ -166,10 +179,10 @@ async def setup_like_a_phone(d):
         expect(o[53] == b"\x02" and o2[53] == b"\x05" and a2[2][16:20] == a[2][16:20] and a2[2][28:34] == mac and o2[1] == b"\xff\xff\xff\0" and o2[3] == o2[6] == bytes((192, 168, 10, 1)) and 51 in o2,
                f"Handy {i + 1} bekommt {ip}, Router und DNS 192.168.10.1")
     expect(len(set(seen)) == 3, "jedes Handy bekommt eine eigene Adresse")
-    await asyncio.sleep(1.5)
+    await sleep(1.5)
     u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     u.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, emu.AP.encode())
-    u.settimeout(5)
+    u.settimeout(30)
     q = b"\x12\x34\x01\0\0\x01\0\0\0\0\0\0\x07example\x03com\0\0\x01\0\x01"
     u.sendto(q, ("192.168.10.1", 53))
     a = await asyncio.to_thread(u.recv, 500)
@@ -186,7 +199,7 @@ async def setup_like_a_phone(d):
     n = d.mark()
     c, b = await web("/sys/network", json.dumps({"ssid": NET, "security": 4, "key": "falsches Passwort"}).encode(), **ap)
     expect(c == 200 and (await d.until("verbinden", "False", 8, n)) and await d.until("text", "getrennt", 8, n), "falsches Passwort: Verbindung klappt nicht")
-    await asyncio.sleep(0.5)
+    await sleep(0.5)
     c, b = await web("/", **ap)
     expect(c == 200, "die Seite geht danach weiter")
     n = d.mark()
@@ -201,8 +214,10 @@ async def setup_like_a_phone(d):
 
 async def joined(d, since=0, sec=25):
     e = await d.until("text", "verbunden, IP " + emu.GW, sec, since)
-    if e:
-        await asyncio.sleep(0.3)
+    if e:       # die Weboberflaeche startet erst danach
+        boot = max(i for i, x in enumerate(d.lines) if x[1] == "start")
+        await d.until("text", f"[web] http://{emu.GW}/", 10, boot)
+        await sleep(0.3)
     return e
 
 
@@ -235,11 +250,11 @@ async def part_einrichten():
 
 
 async def wait(d, f, sec=20):
-    end = time.time() + sec
-    while time.time() < end and not d.crashes():
+    end = clock() + sec
+    while clock() < end and not d.crashes():
         if f():
             return True
-        await asyncio.sleep(0.05)
+        await sleep(0.05)
     return False
 
 
@@ -248,7 +263,7 @@ async def session(d, psk, text):
     import aioesphomeapi as E
     st = {}
     c = E.APIClient(emu.GW, 6053, None, noise_psk=psk, timezone="Europe/Berlin")
-    await asyncio.wait_for(c.connect(login=True), 30)
+    await asyncio.wait_for(c.connect(login=True), 90)
     i = await c.device_info()
     ents, svcs = await c.list_entities_services()
     by = {e.object_id: e.key for e in ents}
@@ -267,7 +282,7 @@ async def set_key():
     key = base64.b64encode(os.urandom(32)).decode()
     ok = await zero.noise_encryption_set_key(key.encode())
     await zero.disconnect(force=True)
-    await asyncio.sleep(0.5)
+    await sleep(0.5)
     return key if ok else None
 
 
@@ -282,7 +297,7 @@ async def part_ha():
     expect(key, "Home Assistant setzt seinen Schluessel")
     c, by, st, svcs = await session(d, key, "verschluesselt")
     L, M = by["licht"], by["lautsprecher"]
-    await asyncio.sleep(1)
+    await sleep(1)
     wall = datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Berlin")).replace(tzinfo=None)
     got = json.loads((await web("/status"))[1]).get("time", "")
     expect(got and abs((datetime.datetime.strptime(got, "%Y-%m-%d %H:%M") - wall).total_seconds()) < 90, f"Uhrzeit aus Home Assistant: {got}")
@@ -290,14 +305,14 @@ async def part_ha():
     async def raw(low, high):
         async def look():
             return low <= json.loads((await web("/status"))[1])["raw"] <= high
-        t = time.time()
-        while not await look() and time.time() - t < 25:
-            await asyncio.sleep(0.5)
+        t = clock()
+        while not await look() and clock() - t < 25:
+            await sleep(0.5)
         return await look(), json.loads((await web("/status"))[1])["raw"]
     d.cmd.put(("light", 17653))
     expect(*(lambda r: (r[0], f"Lichtsensor: heller Raum, Rohwert {r[1]}"))(await raw(1280, 1300)))
     d.cmd.put(("light", 3000))
-    await asyncio.sleep(0.5)
+    await sleep(0.5)
     j = json.loads((await web("/test/lux", b""))[1])
     g = j.get("gain", [{}] * 3)
     expect(j["ok"] and [round(x["avg10"] / 1000) for x in g] == [15, 30, 60] and all(x["n"] > 50 and 0.85 < x["min"] * 10 / x["avg10"] < 0.95 and 1.05 < x["max"] * 10 / x["avg10"] < 1.15 for x in g), f"Lux-Messreihe: {g}")
@@ -310,19 +325,19 @@ async def part_ha():
     n = os.path.getsize(d.pcm)
     await c.execute_service(svcs[0], {"ton": "beep", "dauer": 1, "lautstaerke": 30})
     expect(await wait(d, lambda: os.path.getsize(d.pcm) - n > 60000), "Aktion: Ton")
-    await asyncio.sleep(1)
+    await sleep(1)
     T.server(8197)
     T.server(8196, ["rsa:2048"])
     T.server(8194, ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"])
     for url in (f"http://{emu.PC}:8197/", f"https://{emu.PC}:8196/", f"https://{emu.PC}:8194/", "http://homeassistant.local:8197/"):
-        n, seen, t = os.path.getsize(d.pcm), [], time.time()
+        n, seen, t = os.path.getsize(d.pcm), [], clock()
         c.media_player_command(M, media_url=url, announcement=True)
 
         def done():
             seen.append(int(st[M].state))
             return 2 in seen and seen[-1] == 1
         ok = await wait(d, done, 60)
-        await asyncio.sleep(0.3)
+        await sleep(0.3)
         with open(d.pcm, "rb") as f:
             f.seek(n)
             b = f.read()
@@ -330,7 +345,7 @@ async def part_ha():
         loud = [i for i, v in enumerate(s) if abs(v) > 300]
         sec = (loud[-1] - loud[0]) / 44100 if loud else 0
         up = sum(a < 0 <= b for a, b in zip(s[loud[0]:loud[-1]], s[loud[0] + 1:loud[-1]])) / sec if loud else 0
-        expect(ok and abs(sec - 2) < 0.05 and abs(up - 1000) < 5, f"Ansage {url}: {sec:.2f} s, {up:.0f} Hz ({time.time() - t:.1f} s)")
+        expect(ok and abs(sec - 2) < 0.05 and abs(up - 1000) < 5, f"Ansage {url}: {sec:.2f} s, {up:.0f} Hz ({clock() - t:.1f} s)")
     # Wecker stellen und ausprobieren
     k = {n: by[n] for n in ("wecker", "weckzeit", "wecktage", "weckton", "wecklicht", "wecker_lautstaerke", "schlummern", "wecker_klingelt")}
     c.time_command(k["weckzeit"], 6, 15, 0)
@@ -352,13 +367,13 @@ async def part_ha():
 
     async def press():
         d.do("button", 0)
-        await asyncio.sleep(0.25)
+        await sleep(0.25)
         d.do("button", 1)
     c.switch_command(S, True)
     expect(await wait(d, lambda: st[S].state), "Alarm laeuft")
     await press()
     ok = await wait(d, lambda: not st[S].state, 5)
-    await asyncio.sleep(1)
+    await sleep(1)
     expect(ok and B not in st, "ein Druck beendet ihn, Home Assistant sieht nur das")
     c.light_command(L, state=False)
     await wait(d, lambda: not st[L].state)
@@ -400,13 +415,13 @@ async def part_zigbee():
     c, b = await web("/jn5169/info", b"")
     expect(c == 200 and b"0x1000b686" in b and b"00158d0001020304" in b, "Zigbee-Chip im Programmiermodus: " + b.decode())
     body = os.urandom(12000) + b"\xff" * 600 + os.urandom(1000)
-    t = time.time()
+    t = clock()
     n = os.path.getsize(d.pcm)
     c, b = await web("/test/siren?tone=alarm&sec=5", b"")
     expect(c == 200, "Sirene an: " + b.decode())
     c, b = await web("/jn5169", b"\x0f\x03\x00\x0b" + body, timeout=90)
-    await asyncio.sleep(max(0, t + 6 - time.time()))
-    expect(c == 200 and b"geschrieben" in b and b"Router laeuft" in b, f"Zigbee-Firmware geschrieben, waehrend ein Ton spielt ({time.time() - t:.1f} s): " + b.decode())
+    await sleep(max(0, t + 6 - clock()))
+    expect(c == 200 and b"geschrieben" in b and b"Router laeuft" in b, f"Zigbee-Firmware geschrieben, waehrend ein Ton spielt ({clock() - t:.1f} s): " + b.decode())
     sec = (os.path.getsize(d.pcm) - n) / 2 / 44100
     expect(4.9 < sec < 6, f"der Ton lief dabei {sec:.2f} s durch")
     f = await d.flash("zigbee-flash")
@@ -437,19 +452,19 @@ async def part_zigbee_ha():
     expect(await wait(d, lambda: k in st and st[k].latest_version == "26.10.0.9" and st[k].current_version == "26.10.0.2", 40), f"Home Assistant zeigt das Update: {st[k].current_version} -> {st[k].latest_version}")
     expect(st[by["zigbee_netz"]].state is True and st[by["zigbee_kanal"]].state == 15, "Sensoren: verbunden, Kanal 15")
     T.ZIGBEE["cuts"] = [15000]
-    seen, t = [], time.time()
+    seen, t = [], clock()
     ha.subscribe_states(lambda s: seen.append(s.progress) if s.key == k and s.in_progress else None)
     ha.update_command(k, E.UpdateCommand.INSTALL)
     expect(await wait(d, lambda: st[k].in_progress), "Installation beginnt")
     ok = await wait(d, lambda: d.find("text", "Verbindung unterbrochen"), 40)
-    expect(ok, f"Verbindung reisst nach dem Loeschen ab ({time.time() - t:.1f} s)")
+    expect(ok, f"Verbindung reisst nach dem Loeschen ab ({clock() - t:.1f} s)")
     # in der Pause vor dem zweiten Versuch: alle anderen Wege zum Chip sind frei, der Neustart wartet
     c, b = await web("/jn5169/net")
     expect(c == 200 and json.loads(b)["net"] == "none", "der leere Chip antwortet nicht: " + b.decode())
     c, b = await web("/reboot", b"")
     n = d.mark()
     e = await d.until("text", "geschrieben", 60, n)
-    expect(e and not d.find("start", since=n), f"zweiter Versuch gelingt von selbst, der gewuenschte Neustart wartet darauf ({time.time() - t:.1f} s, Fortschritt bis {max(seen):.0f} %)")
+    expect(e and not d.find("start", since=n), f"zweiter Versuch gelingt von selbst, der gewuenschte Neustart wartet darauf ({clock() - t:.1f} s, Fortschritt bis {max(seen):.0f} %)")
     f = await d.flash("zigbee-flash")
     expect(bytes(f[:len(fw) - 4]) == fw[4:] and not d.find("zigbee", "gestoert"), "Inhalt im Zigbee-Chip stimmt")
     expect(await d.until("start", since=n, sec=20) and await joined(d, n), "danach startet das Gateway neu")
@@ -465,9 +480,9 @@ async def part_zigbee_ha():
     T.ZIGBEE["data"] = fw.replace(b"26.10.0.9", b"26.10.1.0")
     await web("/update/check?what=zigbee", b"")
     expect(await wait(d, lambda: st[k].latest_version == "26.10.1.0", 20), "naechste Version gefunden")
-    n, t = d.mark(), time.time()
+    n, t = d.mark(), clock()
     zero.update_command(k, E.UpdateCommand.INSTALL)
-    expect(await wait(d, lambda: st[k].current_version == "26.10.1.0" and st[z].state == "26.10.1.0" and st[by["zigbee_netz"]].state is True, 60) and not d.find("start", since=n), f"  und installiert, das Gateway laeuft weiter ({time.time() - t:.1f} s)")
+    expect(await wait(d, lambda: st[k].current_version == "26.10.1.0" and st[z].state == "26.10.1.0" and st[by["zigbee_netz"]].state is True, 60) and not d.find("start", since=n), f"  und installiert, das Gateway laeuft weiter ({clock() - t:.1f} s)")
     await zero.disconnect(force=True)
     return d
 
@@ -478,9 +493,9 @@ async def part_update():
     fw = d.bin["dgw-emu"]
     c, b = await web("/ota", fw[:-1] + b"x", timeout=90)
     expect(c == 400 and not d.find("neustart"), "beschaedigte Datei abgelehnt: " + b.decode())
-    n, t = d.mark(), time.time()
+    n, t = d.mark(), clock()
     c, b = await web("/ota", fw, timeout=90)
-    expect(c == 200, f"Update angenommen ({time.time() - t:.1f} s): " + b.decode())
+    expect(c == 200, f"Update angenommen ({clock() - t:.1f} s): " + b.decode())
     e = await d.until("start", since=n, sec=20)
     expect(e and e[2]["bank"] == "A", f"startet aus der anderen Bank: {e and e[2]}")
     expect(await joined(d, n), "neue Firmware ist im Heimnetz")
@@ -529,14 +544,14 @@ async def part_github():
     slow = []
 
     async def result(text, sec=40):
-        t = time.time()
-        while time.time() - t < sec:
-            t1 = time.time()
+        t = clock()
+        while clock() - t < sec:
+            t1 = clock()
             u = json.loads((await web("/status", timeout=100))[1])
-            slow.append(time.time() - t1)
+            slow.append(clock() - t1)
             if text in u["upd"][0]["msg"] and u["upd"][0]["pct"] < 0:
                 return u
-            await asyncio.sleep(0.3)
+            await sleep(0.3)
         expect(False, f"{text}: {u['upd'][0]}")
         return u
     gh.version = d.newer
@@ -545,20 +560,20 @@ async def part_github():
     expect(c == 200 and u["upd"][0]["new"] and u["notes"].endswith("/releases/tag/v" + d.newer), f"neue Version gefunden: {u['notes']}")
     fw = d.bin["neuer"]
     gh.data = github.sign(fw, ec.generate_private_key(ec.SECP256R1()))
-    n, t = d.mark(), time.time()
+    n, t = d.mark(), clock()
     c, b = await web("/update/install", b"")
     u = await result("Unterschrift der Firmware ist falsch", 150)
     f = await d.flash()
-    expect(c == 200 and not d.find("neustart", since=n) and f[emu.A_START:emu.A_START + 200] == b"\xff" * 200 and f[emu.A_START + 200:emu.A_START + 9000] == fw[200:9000], f"mit fremdem Schluessel unterschrieben: {u['upd'][0]['msg']} ({time.time() - t:.1f} s), aus Bank A kann nichts starten")
+    expect(c == 200 and not d.find("neustart", since=n) and f[emu.A_START:emu.A_START + 200] == b"\xff" * 200 and f[emu.A_START + 200:emu.A_START + 9000] == fw[200:9000], f"mit fremdem Schluessel unterschrieben: {u['upd'][0]['msg']} ({clock() - t:.1f} s), aus Bank A kann nichts starten")
     # der Emulator schreibt 10 bis 20 Mal langsamer als der Chip, die Pausen in ota.c sind aber gleich lang
     expect(len(slow) > 4, f"  die Weboberflaeche antwortet waehrenddessen, laengstens nach {max(slow):.1f} s ({len(slow)} Mal gefragt)")
     c, b = await web("/rollback", b"", timeout=60)
     expect(c != 200, "  auch nicht von Hand: " + b.decode())
     gh.data = github.sign(fw)
-    n, t = d.mark(), time.time()
+    n, t = d.mark(), clock()
     c, b = await web("/update/install", b"")
     e = await d.until("start", since=n, sec=150)
-    expect(c == 200 and e and e[2]["bank"] == "A", f"richtige Unterschrift: startet aus Bank A ({time.time() - t:.1f} s)")
+    expect(c == 200 and e and e[2]["bank"] == "A", f"richtige Unterschrift: startet aus Bank A ({clock() - t:.1f} s)")
     expect(await joined(d, n), "im Heimnetz")
     f = await d.flash()
     expect(bytes(f[emu.A_START:emu.A_START + len(gh.data)]) == gh.data and d.find("text", "Firmware " + d.newer, n), f"  mit Version {d.newer}")
@@ -610,8 +625,8 @@ def time_server(at):
     def run():
         while True:
             q, a = s.recvfrom(100)
-            asked.append(time.time())
-            now = at + time.time() - asked[0]
+            asked.append(clock())
+            now = at + clock() - asked[0]
             s.sendto(b"\x24\x02\0\0" + bytes(36) + struct.pack(">II", int(now) + 2208988800, int(now % 1 * 2**32)), a)
     threading.Thread(target=run, daemon=True).start()
     return asked
@@ -635,16 +650,16 @@ async def part_wecker():
         s = json.loads((await web("/status"))[1])
         if "time" in s:
             break
-        await asyncio.sleep(0.5)
+        await sleep(0.5)
     expect(asked and s.get("time", "").startswith("2026-07-08 06:59") and s.get("next") == "2026-07-08 07:00", f"Uhrzeit vom Zeitserver: {s.get('time')}, naechster Wecker {s.get('next')}")
     m = d.mark()
-    await asyncio.sleep(4)
+    await sleep(4)
     up = red(m)
     a, pcm = d.mark(), os.path.getsize(d.pcm)
     expect(await wait(d, lambda: json.loads(status())["ringing"] == "ON", 40), "klingelt")
-    r, off = red(m), time.time() - asked[0] - 25
+    r, off = red(m), clock() - asked[0] - 25
     expect(-1 < off < 6 and len(up) > 2 and all(x <= y for x, y in zip(r, r[1:])) and r[-1] == 32000, f"  um 7 Uhr ({off:+.1f} s), vorher wird der Ring in {len(r)} Schritten hell")
-    await asyncio.sleep(6)
+    await sleep(6)
     with open(d.pcm, "rb") as f:
         f.seek(pcm)
         b = f.read()
@@ -653,10 +668,10 @@ async def part_wecker():
     top = [max(map(abs, v[i:i + 22050])) for i in range(0, len(v) - 22050, 22050)]
     expect(len(top) > 3 and 900 < top[0] < 1150 and all(x < y for x, y in zip(top, top[1:])), f"  der Ton wird lauter: {top}")
     d.do("button", 0)
-    await asyncio.sleep(0.25)
+    await sleep(0.25)
     d.do("button", 1)
     expect(await wait(d, lambda: json.loads(status())["ringing"] == "OFF", 8) and "dgw/a1b2c3/button" not in broker.got, "  die Taste beendet ihn")
-    await asyncio.sleep(0.5)
+    await sleep(0.5)
     s = json.loads((await web("/status"))[1])
     expect(s["next"] == "2026-07-15 07:00" and not s["wake"] and not s["siren"] and red(m)[-1] == 0, f"  Ring aus, naechster Termin {s['next']}")
     for k, v in (("time", "05:45:00"), ("days", "T\u00e4glich"), ("tone", "Gong"), ("volume", "35"), ("light", "0"), ("snooze", "9")):
@@ -675,9 +690,9 @@ async def large(d, bank, start):
     """700 KB einspielen und daraus starten. Hinten steht Zufall, damit die Datei den ganzen Platz braucht."""
     fw = d.bin["dgw-emu"]
     big = fw + os.urandom(700000 - len(fw))
-    n, t = d.mark(), time.time()
+    n, t = d.mark(), clock()
     c, b = await web("/ota", big, timeout=100)
-    expect(c == 200, f"700 KB fuer Bank {bank} angenommen ({time.time() - t:.1f} s): " + b.decode())
+    expect(c == 200, f"700 KB fuer Bank {bank} angenommen ({clock() - t:.1f} s): " + b.decode())
     e = await d.until("start", since=n, sec=20)
     expect(e and e[2]["bank"] == bank, f"startet daraus: {e and e[2]}")
     expect(await joined(d, n), "im Heimnetz, die WLAN-Firmware wurde gefunden")
@@ -741,7 +756,7 @@ async def part_rueckfall():
            "/log zeigt noch, was die andere Firmware zuletzt ausgegeben hat: " + repr(old[-300:]))
     expect("with *" in b and NET not in b and KEY not in b, "Name und Passwort des WLAN stehen nicht darin")
     # eine, die viermal nacheinander nicht fertig startet
-    await asyncio.sleep(1)
+    await sleep(1)
     n = d.mark()
     c, b = await web("/ota", d.bin["dgw-emu"], timeout=90)
     e = await d.until("start", since=n, sec=20)
@@ -750,7 +765,7 @@ async def part_rueckfall():
     banks = []
     for i in range(5):
         n = d.mark()
-        await asyncio.sleep(2)
+        await sleep(2)
         e = d.find("start", since=n)
         if not e:
             d.do("reset", "Test")
@@ -787,7 +802,7 @@ async def part_wlan():
     k = await d.until("dhcp", "anfordern", 60, n)
     expect(k, "erneuert die Adresse vor dem Ablauf")
     d.do("fast", False)
-    await asyncio.sleep(1)
+    await sleep(1)
     c, b = await web("/status")
     expect(c == 200, "Weboberflaeche geht weiter")
     n = d.mark()
@@ -807,7 +822,7 @@ async def part_dauer():
         c, by, st, svcs = await session(d, key, "")
         L, M = by["licht"], by["lautsprecher"]
         c.light_command(L, state=True, rgb=(i % 2, 1.0, 0.0), effect="Regenbogen" if i % 3 else "Pulsieren")
-        n, t = os.path.getsize(d.pcm), time.time()
+        n, t = os.path.getsize(d.pcm), clock()
         c.media_player_command(M, media_url=f"https://{emu.PC}:8196/", announcement=True)
         ok = await wait(d, lambda: os.path.getsize(d.pcm) - n > 150000, 30)
         ok = ok and await wait(d, lambda: int(st[M].state) == 1, 10)
@@ -829,10 +844,10 @@ async def part_dauer():
             n = d.mark()
             d.do("event", 3)
             ok = ok and await joined(d, n, 30)
-        await asyncio.sleep(2.2)
+        await sleep(2.2)
         e = [e[2] for e in d.lines if e[1] == "stand"][-1]
         heap.append(e["heap"][0])
-        expect(ok, f"Runde {i + 1} ({time.time() - t:.1f} s): {heap[-1]} Bytes frei, Uhr {e['ticks']}")
+        expect(ok, f"Runde {i + 1} ({clock() - t:.1f} s): {heap[-1]} Bytes frei, Uhr {e['ticks']}")
     expect([e[2] for e in d.lines if e[1] == "stand"][-1]["ticks"] < 2 ** 31, "die Uhr ist uebergelaufen")
     half = len(heap) // 2
     expect(max(heap[half:]) >= max(heap[1:half]) - 200, f"der freie Speicher bleibt gleich: {heap}")
@@ -848,23 +863,35 @@ async def part_initial():
     fw = d.bin["dgw-emu"]
     c, b = await web("/ota", fw[:-1] + b"x", timeout=90)
     expect(c == 400, "beschaedigte Datei abgelehnt: " + b.decode())
-    n, t = d.mark(), time.time()
+    n, t = d.mark(), clock()
     c, b = await web("/ota", fw, timeout=90)
     e = await d.until("start", since=n, sec=20)
-    expect(c == 200 and e and e[2]["bank"] == "A" and "initial" not in e[2]["version"], f"normale Firmware eingespielt ({time.time() - t:.1f} s)")
+    expect(c == 200 and e and e[2]["bank"] == "A" and "initial" not in e[2]["version"], f"normale Firmware eingespielt ({clock() - t:.1f} s)")
     expect(await joined(d, n), "sie uebernimmt das WLAN")
     return d
+
+
+async def limited(part, sec):
+    t, end = asyncio.ensure_future(part), clock() + sec
+    while not t.done():
+        await asyncio.wait({t}, timeout=1)
+        if not t.done() and clock() > end:
+            t.cancel()
+            raise TimeoutError(f"nach {sec} s nicht fertig")
+    return t.result()
 
 
 async def main():
     d = None
     try:
-        d = await asyncio.wait_for(globals()["part_" + PART](), 280)
+        d = await limited(globals()["part_" + PART](), 280)
     except Exception as e:
         import traceback
         traceback.print_exc()
         expect(False, f"{type(e).__name__}: {e}")
-        d = d or DEVS[-1]
+        if not DEVS:        # kein Geraet, zum Beispiel fehlen die Einstellungen aus dem Teil einrichten
+            print("FEHLER", flush=True)
+            os._exit(1)
     d = DEVS[-1]
     s = next((e[2] for e in reversed(d.lines) if e[1] == "stand"), None)
     if s:
@@ -875,12 +902,11 @@ async def main():
     if os.environ.get("DGW_LOG"):
         open(os.environ["DGW_LOG"], "w").write("".join(f"{e[0] - T0:7.2f} {e[1]}: {str(e[2])[:300]}\n" for e in d.lines if e[1] not in ("flash", "zigbee-flash")))
     if FAILS:
-        print("\n".join(f"      {e[0] - T0:7.2f} {e[1]}: {str(e[2])[:300]}" for e in d.lines if e[1] not in ("pwm", "stand", "flash", "zigbee-flash", "dhcp-antwort"))[-6000:])
-    print("FEHLER" if FAILS else f"ALLES OK: {PART} ({time.time() - T0:.0f} s)")
+        print("\n".join(f"      {e[0] - T0:7.2f} {e[1]}: {str(e[2])[:300]}" for e in d.lines if e[1] not in ("pwm", "stand", "flash", "zigbee-flash", "dhcp-antwort"))[-6000:], flush=True)
+    print("FEHLER" if FAILS else f"ALLES OK: {PART} ({time.time() - T0:.0f} s, die Uhr stand {d.lost.value:.0f} s)", flush=True)
     d.p.kill()
     os._exit(bool(FAILS))
 
-DEVS = []
 _init = Dev.__init__
 
 
