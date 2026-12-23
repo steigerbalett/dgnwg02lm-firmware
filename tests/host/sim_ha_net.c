@@ -18,7 +18,9 @@ int lwip_socket(int a, int t, int c) { return socket(AF_INET, t == 2 ? SOCK_DGRA
 int lwip_close(int fd) { return close(fd); }
 int lwip_recv(int fd, void *b, int n, int f) { return recv(fd, b, n, fl(f)); }
 int lwip_send(int fd, const void *b, int n, int f) { return send(fd, b, n, fl(f)); }
-int lwip_bind(int fd, struct lw *l, int n) { struct sockaddr_in a = to(l); return bind(fd, (void *)&a, sizeof a); }
+/* jeder Simulator nur an seiner Adresse, damit mehrere gleichzeitig laufen koennen (nicht bei mDNS) */
+extern char dev_ip[16];
+int lwip_bind(int fd, struct lw *l, int n) { struct sockaddr_in a = to(l); int t = 0; socklen_t s = sizeof t; getsockopt(fd, SOL_SOCKET, SO_TYPE, &t, &s); if (t == SOCK_STREAM) a.sin_addr.s_addr = inet_addr(dev_ip); return bind(fd, (void *)&a, sizeof a); }
 int lwip_listen(int fd, int n) { return listen(fd, n); }
 int lwip_accept(int fd, struct lw *l, void *x) { struct sockaddr_in a; socklen_t s = sizeof a; int r = accept(fd, (void *)&a, &s); if (r >= 0) from(l, &a); return r; }
 int lwip_connect(int fd, const struct lw *l, int n) { struct sockaddr_in a = to(l); return connect(fd, (void *)&a, sizeof a); }

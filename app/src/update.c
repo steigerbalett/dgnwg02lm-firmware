@@ -1,16 +1,19 @@
-/* Updates from the network. The firmware of the gateway comes from the releases on
- * GitHub: once a day the gateway asks which one is the newest. Every certificate is
- * accepted (tls.c), so anybody on the way could answer. That is why a firmware from
- * there needs the signature of the project (sign.c) and has to be newer.
+/* Updates from the network, for the gateway and for the Zigbee chip. They come from
+ * the releases on GitHub: once a day the gateway asks which one is the newest. Every
+ * certificate is accepted (tls.c), so anybody on the way could answer. That is why a
+ * firmware from there needs the signature of the project (sign.c) and has to be newer.
  *
  * With an address in the settings the file lies on another web server, usually Home
- * Assistant itself (config/www/dgw.bin = /local/dgw.bin), as that of the Zigbee chip
- * always does. There the gateway looks every six hours and reads the version in the
- * file. It installs only when asked to.
+ * Assistant itself (config/www/dgw.bin = /local/dgw.bin). There the gateway looks
+ * every six hours. Which version a file is it reads in the file, only that of the
+ * gateway on GitHub is known from the name of the release. It installs only when asked
+ * to.
  *
  * update_step() starts every job, one at a time. The download runs in the thread
  * of stream.c, which has the stack for TLS. The files are checked and written by
- * ota.c and jn5169.c, as when they come from the web page.
+ * ota.c and jn5169.c, as when they come from the web page. ota.c writes into the bank
+ * that is not running. The Zigbee chip has only one place, so its firmware is written
+ * when all of it is here and in order.
  */
 #include <string.h>
 #include <stdio.h>
@@ -26,6 +29,7 @@
 #define GIT_RETRY_MS (2 * 60 * 60 * 1000)
 #define TRIES 5			/* while the Zigbee chip is without a firmware */
 #define TRY_MS (20 * 1000)
+#define ZB_MAX (256 * 1024)	/* for a while in the RAM */
 
 static struct {
 	char latest[16];	/* "" = not known */
@@ -42,7 +46,8 @@ static volatile int percent;
 static int git;			/* the job is about GitHub */
 static volatile int moved;	/* the address has changed meanwhile */
 static uint32_t peer;
-static int began, tries;	/* for the Zigbee chip */
+static uint8_t *img;		/* for the Zigbee chip */
+static int erase;		/* its settings too */
 
 /* ---- GitHub, only with the key for the signature ---- */
 
@@ -51,7 +56,7 @@ static int began, tries;	/* for the Zigbee chip */
 
 static int from_git(int what)
 {
-	return what == UPD_GW && cfg.upd_git && !cfg.upd_url[0];
+	return cfg.upd_git && !(what == UPD_GW ? cfg.upd_url : cfg.upd_zb)[0];
 }
 
 const char *update_repo(void)
@@ -73,12 +78,14 @@ const char *update_repo(void)
 }
 #endif
 
-/* Any file of the newest release will do: the answer is its address, and there the
- * version is in it. */
+/* For the gateway any file of the newest release will do: the answer is its address,
+ * and there the version is in it. */
 const char *update_url(int what)
 {
-	return what == UPD_ZIGBEE ? cfg.upd_zb :
-	       from_git(what) ? RELEASES "latest/download/SHA256SUMS.txt" :
+	if (what == UPD_ZIGBEE)
+		return from_git(what) ? RELEASES "latest/download/" ZB_FILE :
+		       cfg.upd_zb;
+	return from_git(what) ? RELEASES "latest/download/SHA256SUMS.txt" :
 	       cfg.upd_url;
 }
 
@@ -86,7 +93,7 @@ const char *update_notes(int what)
 {
 	static char url[CFG_URL];
 
-	if (!from_git(what) || !update_available(what))
+	if (what != UPD_GW || !from_git(what) || !update_available(what))
 		return "";
 	snprintf(url, sizeof(url), RELEASES "tag/v%s", at[what].latest);
 	return url;
@@ -177,11 +184,13 @@ const char *update_installed(int what)
 	       jn_empty() ? "0" : jn_version();
 }
 
+/* a Zigbee chip that does not tell its version has another firmware or a very old one */
 int update_available(int what)
 {
 	const char *have = update_installed(what);
 
-	return at[what].latest[0] && have[0] && ver_newer(at[what].latest, have);
+	return at[what].latest[0] &&
+	       (!have[0] || ver_newer(at[what].latest, have));
 }
 
 const char *update_latest(int what)
@@ -207,15 +216,26 @@ int update_busy(void)
 /* ---- called by stream.c, in its thread ---- */
 
 static uint32_t total, got;
-static int inst;		/* ota.c or jn5169.c waits for data */
+static int inst;		/* ota.c or img waits for data */
 
 static void stop_writing(void)
 {
-	if (inst && job == UPD_ZIGBEE)
-		jn_flash_abort();
-	else if (inst)
+	if (inst && job == UPD_GW)
 		ota_abort();
 	inst = 0;
+	if (img)
+		os_mem_free(img);
+	img = NULL;
+}
+
+static void progress(uint32_t done)
+{
+	int p = done / (total / 100 + 1);
+
+	if (p / 5 != percent / 5) {
+		percent = p;
+		ha_state_changed();
+	}
 }
 
 /* size = bytes of the file, -1 = the server does not tell */
@@ -235,13 +255,20 @@ int update_open(int install, int size)
 			 "Der Server nennt die Dateigr\303\266\303\237e nicht");
 		return -1;
 	}
-	/* fails while the web page is writing, that one goes on */
-	if ((job == UPD_ZIGBEE ? jn_flash_begin(size, 0, msg, len) :
-	     ota_begin(size, msg, len)) < 0)
-		return -1;
-	if (git)
-		ota_need(sign_key);
-	inst = began = 1;
+	if (job == UPD_ZIGBEE) {
+		img = size <= ZB_MAX ? os_mem_alloc(size) : NULL;
+		if (!img) {
+			snprintf(msg, len, "zu wenig Speicher");
+			return -1;
+		}
+	} else {
+		/* fails while the web page is writing, that one goes on */
+		if (ota_begin(size, msg, len) < 0)
+			return -1;
+		if (git)
+			ota_need(sign_key);
+	}
+	inst = 1;
 	return 0;
 }
 
@@ -249,26 +276,31 @@ int update_open(int install, int size)
 int update_data(const uint8_t *d, int n)
 {
 	char *msg = at[job].result;
-	int len = sizeof(at[job].result), p, rc;
+	int len = sizeof(at[job].result);
 
 	if (!inst)
 		return scan_data(d, n);
+	if (job == UPD_ZIGBEE) {
+		if (n > (int)(total - got))
+			n = total - got;
+		memcpy(img + got, d, n);
+		got += n;
+		return 0;
+	}
 	if (git)
 		scan_version(d, n);
-	rc = job == UPD_ZIGBEE ? jn_flash_data(d, n, msg, len) :
-				 ota_data(d, n, msg, len);
-	if (rc < 0) {
+	if (ota_data(d, n, msg, len) < 0) {
 		stop_writing();
 		return -1;
 	}
 	got += n;
-	p = got / (total / 100 + 1);
-	if (p / 5 != percent / 5) {
-		percent = p;
-		ha_state_changed();
-	}
+	progress(got);
 	return 0;
 }
+
+static const char no_router[] =
+	"Die Datei ist keine Router-Firmware ab Version 26.10.0.2";
+static const char not_newer[] = "Die Datei von GitHub ist nicht neuer";
 
 static void look_end(const char *why)
 {
@@ -282,21 +314,86 @@ static void look_end(const char *why)
 			 "Version %s gefunden", scan.v);
 	} else if (!why) {
 		snprintf(at[job].result, sizeof(at[job].result), "%s",
+			 job == UPD_ZIGBEE ? no_router :
 			 git ? "GitHub nennt keine Version" :
-			 job == UPD_ZIGBEE ? "Die Datei ist keine Router-"
-			 "Firmware ab Version 26.10.0.2" :
 			 "Die Datei ist keine Firmware f\303\274r das DGNWG02LM");
 	}
+}
+
+static int read_img(uint8_t *b, uint32_t n, uint32_t from)
+{
+	memcpy(b, img + from, n);
+	return 0;
+}
+
+/* before anything is erased */
+static int zb_check(char *msg, int len)
+{
+	const char *have = update_installed(UPD_ZIGBEE);
+	int rc;
+
+	if (git) {
+		rc = sign_check(total, read_img, sign_key);
+		if (rc != SIGN_OK) {
+			snprintf(msg, len, "%s", sign_text(rc));
+			return -1;
+		}
+		total -= SIGN_TRAILER;
+	}
+	scan_start();
+	scan_data(img, total);
+	if (!scan_found()) {
+		snprintf(msg, len, "%s", no_router);
+		return -1;
+	}
+	if (git && have[0] && !ver_newer(scan.v, have)) {
+		snprintf(msg, len, "%s", not_newer);
+		return -1;
+	}
+	return 0;
+}
+
+static int zb_write(char *msg, int len)
+{
+	uint32_t a, n;
+
+	/* fails while the web page is using the chip */
+	if (jn_flash_begin(total, erase, msg, len) < 0)
+		return -1;
+	for (a = 0; a < total; a += n) {
+		n = total - a < 512 ? total - a : 512;
+		if (jn_flash_data(img + a, n, msg, len) < 0) {
+			jn_flash_abort();
+			return -1;
+		}
+		progress(a + n);
+	}
+	return jn_flash_end(msg, len);
+}
+
+/* the chip cannot stay without a firmware */
+static int zb_install(char *msg, int len)
+{
+	int i, rc;
+
+	for (i = 1; (rc = zb_write(msg, len)) < 0 && jn_empty() && i < TRIES;
+	     i++) {
+		wmprintf("[update] %s\r\n", msg);
+		reboot_hold = 1;
+		os_thread_sleep(os_msec_to_ticks(TRY_MS));
+	}
+	reboot_hold = 0;
+	return rc;
 }
 
 /* everything is there, 0 = and in order */
 static int finish(char *msg, int len)
 {
 	if (job == UPD_ZIGBEE)
-		return jn_flash_end(msg, len);
+		return zb_check(msg, len) < 0 ? -1 : zb_install(msg, len);
 	/* also an old firmware has a signature */
 	if (git && (!scan_found() || !ver_newer(scan.v, DGW_VERSION))) {
-		snprintf(msg, len, "Die Datei von GitHub ist nicht neuer");
+		snprintf(msg, len, "%s", not_newer);
 		ota_abort();
 		return -1;
 	}
@@ -328,14 +425,6 @@ void update_close(int install, const char *why)
 			ha_state_changed();
 			return;		/* stays busy until the restart */
 		}
-		if (job == UPD_ZIGBEE && began && jn_empty() &&
-		    ++tries < TRIES) {	/* it cannot stay like this */
-			reboot_hold = 1;
-			os_thread_sleep(os_msec_to_ticks(TRY_MS));
-			stream_update(update_url(job), STREAM_INSTALL, peer);
-			return;
-		}
-		reboot_hold = 0;
 		installing = -1;
 		led_status(0);
 	}
@@ -358,12 +447,14 @@ void update_check(int what)
 		at[what].asked = 1;
 }
 
-void update_install(int what)
+/* eeprom: a new Zigbee chip needs its settings erased, it forgets its network then */
+void update_install(int what, int eeprom)
 {
 	if (!update_url(what)[0] || update_busy() || rebooting ||
 	    (from_git(what) && !update_available(what)))
 		return;
-	percent = tries = began = 0;
+	percent = 0;
+	erase = eeprom;
 	waiting = 1;
 	installing = what;
 	led_status(2);
@@ -386,9 +477,9 @@ static void start(int what, int install)
 	moved = 0;
 	git = from_git(what);
 	job = what;
-	if (!git) {
+	if (!git || what == UPD_ZIGBEE) {
 		stream_update(update_url(what), install ? STREAM_INSTALL :
-			      STREAM_LOOK, peer);
+			      STREAM_LOOK, git ? 0 : peer);
 	} else if (!install) {
 		stream_update(update_url(what), STREAM_WHERE, 0);
 	} else {

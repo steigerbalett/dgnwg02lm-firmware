@@ -367,6 +367,7 @@ class Zigbee:
         self.w, self.line, self.pins = world, None, [1, 1]
         self.flash, self.net, self.written = bytearray(b"\xff" * 0x80000), b"joined 15", False
         self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.2"
+        self.bad = self.next = 0        # ab dieser Adresse scheitert das Schreiben, next = nach dem naechsten Loeschen
 
     def pin(self, no, level):
         if no == 1 and level and not self.pins[1]:
@@ -407,6 +408,9 @@ class Zigbee:
             r += b"\xff\xff\xff\xde" if a == 0x01001510 else bytes.fromhex("00158d0001020304")[:d[4]]
         elif kind == 0x07:
             self.flash[:], wait, self.written = b"\xff" * len(self.flash), 1.0, True
+            self.bad, self.next = self.next, 0
+        elif kind == 0x09 and 0 < self.bad <= a:
+            r = b"\xff"
         elif kind == 0x09:
             self.flash[a:a + len(d) - 4], wait = d[4:], 0.004
         elif kind in (0x0B, 0x36):
@@ -1135,6 +1139,8 @@ class World:
                 self.log(k, bytes(self.flash))
             elif k == "zigbee-flash":
                 self.log(k, bytes(self.zigbee.flash))
+            elif k == "zigbee-fehler":
+                self.zigbee.next = v
             elif k == "speicher":
                 self.log(k, (chip.mem(0x20000000, 0x20000), chip.mem(0x100000, 0x60000), chip.mem(0x480C0000, 0x1000)))
 

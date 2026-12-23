@@ -1,6 +1,8 @@
 # Eigene Firmware für das Xiaomi Gateway 2 (DGNWG02LM)
 
-*Custom firmware for the Wi-Fi chip (Marvell 88MW300) of the Xiaomi Gateway 2 CN (DGNWG02LM, lumi.gateway.v3): LED ring, speaker, light sensor and button in Home Assistant, without the Xiaomi cloud. The Zigbee chip (NXP JN5169) becomes a Zigbee router. Source code and guide, both in German. Ready-made files are in the releases.*
+**Deutsch** | [English](README.en.md)
+
+*Custom firmware for the Wi-Fi chip (Marvell 88MW300) of the Xiaomi Gateway 2 CN (DGNWG02LM, lumi.gateway.v3): LED ring, speaker, light sensor and button in Home Assistant, without the Xiaomi cloud. The Zigbee chip (NXP JN5169) becomes a Zigbee router. Documentation in [English](README.en.md) and German, the web interface speaks both.*
 
 Der LED-Ring wird zur Lampe, der Lautsprecher zur Sirene und spricht Ansagen, der Zigbee-Chip wird zum Router. Alles läuft im Heimnetz, ohne Cloud von Xiaomi. Home Assistant verbindet sich direkt oder über MQTT, dazu gibt es eine eigene Weboberfläche.
 
@@ -9,11 +11,12 @@ Der LED-Ring wird zur Lampe, der Lautsprecher zur Sirene und spricht Ansagen, de
 - **[Anleitung](docs/Anleitung.md):** öffnen, flashen, einrichten, aktualisieren
 - **[Fremde Teile und Marken](THIRD_PARTY.md):** was enthalten ist, was nicht, und worauf beim Weitergeben einer fertigen `.bin` zu achten ist
 - **[Aufbau, Bauen und Tests](mw320/README.md)**
+- **[Router-Firmware für den Zigbee-Chip](zigbee/README.md)**
 - **[Änderungen](CHANGELOG.md)**
 
 ## Stand
 
-Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Messung am Lichtsensor. Alles andere läuft als fertiger ARM-Code im Emulator, das Update von GitHub gegen einen nachgebauten Server. Am Gerät ist es noch nicht geprüft.
+Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Messung am Lichtsensor. Alles andere läuft als fertiger ARM-Code im Emulator, die Updates von GitHub gegen einen nachgebauten Server. Am Gerät ist das noch nicht geprüft.
 
 ## Funktionen
 
@@ -23,10 +26,10 @@ Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Mes
 - **Sensoren:** Helligkeit in Lux (vorläufige Werte, auf Wunsch abgeglichen), Taster (einfach, doppelt, lang), Zigbee-Netz, Diagnosewerte
 - **Taster ohne Home Assistant:** beendet Alarmtöne und den Wecker, schaltet auf Wunsch das Licht
 - **Home Assistant:** direkt über das Protokoll von ESPHome (verschlüsselt) oder über MQTT mit Discovery
-- **Weboberfläche:** Licht, Ton, Zigbee, Einstellungen, Updates, Passwortschutz, Sicherung der Einstellungen, Werkseinstellungen
+- **Weboberfläche:** auf Deutsch und Englisch, mit Licht, Ton, Wecker, Zigbee, Einstellungen, Updates, Passwortschutz, Sicherung der Einstellungen und Werkseinstellungen
 - **WLAN:** Einrichtungs-WLAN mit Captive Portal, öffnet sich auch, wenn das eigene WLAN länger fehlt. Hostname einstellbar
-- **Updates:** Das Gateway findet neue Releases auf GitHub selbst und installiert sie auf Wunsch, mit geprüfter Signatur. Außerdem im Browser oder von einer eigenen Adresse, auch für den Zigbee-Chip. Zwei Bänke, Prüfung vor dem Umschalten, automatischer Rückfall auf die vorige Firmware
-- **Zigbee:** Der JN5169 lässt sich über die Weboberfläche flashen und anlernen
+- **Updates:** Das Gateway findet neue Releases auf GitHub selbst, für sich und für den Zigbee-Chip, und installiert sie auf Wunsch, mit geprüfter Signatur. Außerdem im Browser oder von einer eigenen Adresse. Zwei Bänke, Prüfung vor dem Umschalten, automatischer Rückfall auf die vorige Firmware
+- **Zigbee:** Der JN5169 lässt sich über die Weboberfläche flashen und anlernen. Seine Router-Firmware liegt fertig in jedem Release
 - **Optional, zuerst aus:** Nachtmodus nach Helligkeit, Warnung bei Ausfall von WLAN oder Home Assistant
 - **Initial-Version:** nur WLAN-Einrichtung und Update, für das erste Flashen per SWD
 
@@ -67,7 +70,7 @@ Die Firmware spricht die "native API" von ESPHome (Port 6053) und meldet sich pe
 
 Die Initial-Version lässt sich ebenfalls im Browser einspielen. Nötig ist das nur für den Umstieg von einer sehr alten Fassung, siehe unten.
 
-Beide Dateien enthalten auch die Firmware des WLAN-Chips. Neue Fassungen davon kommen also mit einem normalen Update.
+Beide Dateien enthalten auch die Firmware des WLAN-Chips. Neue Fassungen davon kommen also mit einem normalen Update. Der Zigbee-Chip hat eine eigene Firmware, die [Router-Firmware](docs/Anleitung.md#9-zigbee-chip) (`LumiRouter-DGNWG02LM.bin`). Das Gateway schreibt sie auf den Chip, das Gehäuse bleibt zu.
 
 ## Frühere Versionen
 
@@ -87,14 +90,16 @@ make -j4 INITIAL=1
 
 Ergebnis: `out/dgw/dgw.bin` und `out/dgw-initial/dgw-initial.bin`. Mehr dazu in [mw320/README.md](mw320/README.md).
 
-Die Weboberfläche liegt in `app/web/*.html`. Nach Änderungen `python3 tools/make_page.py` ausführen.
+Die Weboberfläche liegt in `app/web/*.html`. Ihre Texte sind deutsch, die englischen stehen in `app/web/en.json`, auch die für Meldungen des Gateways. `app/web/lang.js` tauscht sie im Browser aus. Nach Änderungen `python3 tools/make_page.py` ausführen, danach zeigt `python3 tests/host/test_page.py`, welche Übersetzung fehlt.
+
+Die Router-Firmware für den Zigbee-Chip baut `python3 zigbee/bauen.py`, siehe [zigbee/README.md](zigbee/README.md).
 
 ## Releases und Prüfungen auf GitHub
 
-- **Release:** Jeder Push wird gebaut und getestet. Steht in `mw320/Makefile` eine `VERSION`, die es noch nicht als Release gibt, entsteht auf dem Hauptzweig von selbst eins. Der Text kommt aus dem Abschnitt der Version in `CHANGELOG.md`.
+- **Release:** Jeder Push wird gebaut und getestet. Steht in `mw320/Makefile` eine `VERSION`, die es noch nicht als Release gibt, entsteht auf dem Hauptzweig von selbst eins, mit der Router-Firmware für den Zigbee-Chip. Der Text kommt aus dem Abschnitt der Version in `CHANGELOG.md` und `CHANGELOG.en.md`.
 - **Sicherheit:** Jede Woche und bei jedem Push prüfen CodeQL den eigenen Code und Gitleaks auf hochgeladene Passwörter. Neue Fassungen und bekannte Lücken der fremden Teile (`mw320/fremd.json`) meldet wöchentlich ein Issue. Lücken, die die Firmware nicht betreffen, kommen mit Begründung in `mw320/fremd-geprueft.json`, zum Beispiel `{"CVE-2020-1234": "SNMP wird nicht benutzt"}`.
 - **Dependabot** schlägt neue Fassungen der Actions und der Python-Pakete für die Tests als Pull Request vor.
-- **Signatur:** `tools/signieren.py schluessel <Ordner>` erzeugt ein Schlüsselpaar. Mit dem privaten Schlüssel als Secret `SIGNIERSCHLUESSEL` signiert der Ablauf jedes Release. Der öffentliche steht in `app/src/sign_key.h` und ist Teil der Firmware. Fehlt eins von beiden, bricht der Ablauf vor dem Release ab.
+- **Signatur:** `tools/signieren.py schluessel <Ordner>` erzeugt ein Schlüsselpaar. Mit dem privaten Schlüssel als Secret `SIGNIERSCHLUESSEL` signiert der Ablauf die Firmware beider Chips in jedem Release. Der öffentliche steht in `app/src/sign_key.h` und ist Teil der Firmware. Fehlt eins von beiden, bricht der Ablauf vor dem Release ab.
 - **Eigener Fork:** eigenes Schlüsselpaar erzeugen (vorher `app/src/sign_key.h` löschen) und `REPO` in `mw320/Makefile` ändern. Die Gateways suchen dann in deinem Repo. Ohne `sign_key.h` entsteht eine Firmware, die nicht auf GitHub sucht.
 
 ## Tests
@@ -103,10 +108,13 @@ Die Weboberfläche liegt in `app/web/*.html`. Nach Änderungen `python3 tools/ma
 python3 -m venv ../venv && ../venv/bin/pip install --require-hashes -r tests/requirements.txt    # Python 3.12
 DGW_PYTHON=$PWD/../venv/bin/python tests/host/run.sh "$PWD/mw320/out/dgw/dgw.bin"
 DGW_PYTHON=$PWD/../venv/bin/python tests/host/swd.sh "$PWD/mw320/out"
+python3 tests/test_docs.py
 ```
 
 - `run.sh` übersetzt den Quelltext für den PC und prüft jeden Teil einzeln, dazu die Verbindung mit der Bibliothek von Home Assistant, die Signatur und die Updates von einem nachgebauten GitHub (`tests/github.py`).
+- `run.sh` nimmt als zweite Angabe die Router-Firmware (`mw320/out/zigbee/LumiRouter-DGNWG02LM.bin`). Ohne sie reicht den Tests ein Ersatz.
 - `swd.sh` prüft die SWD-Skripte gegen einen nachgebauten Chip.
+- `test_docs.py` vergleicht jede deutsche Anleitung mit ihrer englischen Fassung (`*.en.md`) und prüft die Links.
 - Der fertige ARM-Code läuft in einem Emulator, siehe [mw320/README.md](mw320/README.md#tests). Vor jeder Weitergabe ausführen: Die Tests auf dem PC sehen Fehler nicht, die es nur auf dem Chip gibt.
 - `sim.c` und `sim_ha.c` sind Simulatoren für die Weboberfläche und für Home Assistant.
 
@@ -119,6 +127,8 @@ DGW_PYTHON=$PWD/../venv/bin/python tests/host/swd.sh "$PWD/mw320/out"
 | `tools/swd_diagnose.py` | zeigt, was die laufende Firmware macht, mit IP- und MAC-Adresse |
 | `tools/swd_sichern.py` | Flash bis zum Ende der zweiten Bank per SWD sichern, für den Notfall |
 | `tools/swd_basis.py`, `tools/schnell/` | gemeinsamer Teil und das kleine Leseprogramm für den Chip |
+| `tools/make_page.py` | baut die Weboberfläche in die Firmware ein, mit den englischen Texten |
+| `zigbee/bauen.py` | baut die Router-Firmware des Zigbee-Chips |
 | `tools/check_mrvl.py` | prüft die fertige Firmware auf Aufbau |
 | `tools/signieren.py` | Schlüssel erzeugen, Firmware signieren und prüfen |
 | `mw320/tools/holen.py`, `mw320/tools/neues.py` | fremde Teile holen, nach neuen Fassungen und Lücken suchen |
@@ -129,7 +139,7 @@ DGW_PYTHON=$PWD/../venv/bin/python tests/host/swd.sh "$PWD/mw320/out"
 
 - Setze ein Web-Passwort mit mindestens 8 Zeichen. Es schützt die Weboberfläche und das Einrichtungs-WLAN. Ohne gilt dort `gateway2setup`, und das steht hier.
 - Weboberfläche und MQTT sind nicht verschlüsselt.
-- Firmware von GitHub spielt das Gateway nur ein, wenn sie mit dem Schlüssel des Projekts signiert und neuer als die laufende ist. Vorher kann aus der anderen Bank nichts starten. Dateien aus dem Browser und von einer eigenen Adresse prüft es nicht auf eine Signatur.
+- Firmware von GitHub spielt das Gateway nur ein, wenn sie mit dem Schlüssel des Projekts signiert und neuer als die vorhandene ist, auch auf dem Zigbee-Chip. Vorher startet nichts aus der anderen Bank, und der Zigbee-Chip bleibt, wie er ist. Dateien aus dem Browser und von einer eigenen Adresse prüft es nicht auf eine Signatur.
 - Das Gateway gehört ins Heimnetz, nicht ins Internet.
 
 ## Flash-Aufteilung
@@ -148,7 +158,7 @@ DGW_PYTHON=$PWD/../venv/bin/python tests/host/swd.sh "$PWD/mw320/out"
 
 Das Vergrößern macht `app/src/layout.c` vor dem Einspielen. Ein eigener Ton auf dem ersten Platz zieht dabei auf einen freien um.
 
-Einstellungen liegen im psm unter dem Modul `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, upd_url, upd_zb, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz). Die WLAN-Daten stehen im Modul `network`.
+Einstellungen liegen im psm unter dem Modul `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, upd_url, upd_zb, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz, ntp, wk_on, wk_time, wk_days, wk_tone, wk_vol, wk_light, wk_snooze, wk_from). Die WLAN-Daten stehen im Modul `network`.
 
 ## Lizenz und Quelle
 
@@ -156,4 +166,4 @@ Der eigene Code steht unter der [Apache-Lizenz 2.0](LICENSE). Du darfst ihn benu
 
 > Quelle: https://github.com/steigerbalett
 
-Auch wenn du die Firmware nur vorstellst, zum Beispiel in einem Artikel oder Video, nenne bitte diese Quelle. Für die fertigen `.bin` gilt zusätzlich ihre `LIZENZ.txt`, für fremde Teile [THIRD_PARTY.md](THIRD_PARTY.md).
+Auch wenn du die Firmware nur vorstellst, zum Beispiel in einem Artikel oder Video, nenne bitte diese Quelle. Für die fertigen `.bin` gilt zusätzlich ihre `LIZENZ.txt` oder `LIZENZ-ZIGBEE.txt`, für fremde Teile [THIRD_PARTY.md](THIRD_PARTY.md).

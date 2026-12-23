@@ -10,7 +10,9 @@ from cryptography.hazmat.primitives.asymmetric import ec
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from github import NAMES, GitHub, sign     # noqa: E402
 
-IP, SPK = "127.0.0.1", "/tmp/dgw_speaker.pcm"
+# der Teil github() laeuft als eigener Prozess gleichzeitig mit dem Rest, mit einem zweiten Gateway
+PART = sys.argv[2] if len(sys.argv) > 2 else ""
+IP, SPK = ("127.0.0.2", "/tmp/dgw_speaker2.pcm") if PART else ("127.0.0.1", "/tmp/dgw_speaker.pcm")
 MAKEFILE = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../mw320/Makefile"), encoding="utf-8").read()
 VERSION = re.search(r"^VERSION \?= (\S+)", MAKEFILE, re.M)[1]
 NEXT = VERSION.split(".")[0] + ".99.0"
@@ -37,10 +39,10 @@ FILE = {"data": b"", "cut": 0}
 ZB = {"data": b"", "cuts": [], "asked": 0}     # Zigbee-Firmware, cuts: hier reisst die Verbindung ab
 
 
-def router(version):
+def router(version, more=b""):
     import random
     r = random.Random(2)
-    return b"\x0f\x03\x00\x0b" + r.randbytes(90000) + b"lumi.gw_router.v1" + r.randbytes(60000) + b"Version: " + version.encode() + b"\0" + r.randbytes(50000)
+    return b"\x0f\x03\x00\x0b" + more + r.randbytes(90000) + b"lumi.gw_router.v1" + r.randbytes(60000) + b"Version: " + version.encode() + b"\0" + r.randbytes(50000)
 
 
 def image(version):
@@ -263,7 +265,7 @@ async def update(log):
 
     tls_server(8297, "rsa:2048", 1, HA)
     # Firmware des Zigbee-Chips
-    ZB["data"] = router("26.10.0.2")
+    ZB["data"] = router("26.10.0.2", b"erst kaputt")       # der erste Versuch zu schreiben scheitert
     expect(web("/config", f"upd_zb=https://{IP}:8297/local/zigbee.bin".encode())["ok"], "Adresse der Zigbee-Firmware gespeichert")
     x, e, st, hist = await connect("zigbee_update")
     expect(len(e) == 1 and not e[0].disabled_by_default and e[0].name == "Zigbee-Firmware", "zweite Update-Entitaet erscheint")
@@ -273,15 +275,20 @@ async def update(log):
     ZB.update(cuts=[120000], asked=0)
     hist.clear(), log.clear()
     x.update_command(k, E.UpdateCommand.INSTALL)
+    ok = await until(lambda: hist and hist[-1].in_progress) and await until(lambda: not st[k].in_progress)
+    expect(ok and not any(s.startswith("ZB") for s in log) and "unterbrochen" in status()["upd"][1]["msg"] and st[k].current_version == "26.10.0.1", "Verbindung reisst ab: der Chip behaelt seine Firmware")
+    ZB["asked"] = 0
+    hist.clear()
+    x.update_command(k, E.UpdateCommand.INSTALL)
     ok = await until(lambda: "ZB abgebrochen" in log)
-    expect(ok and "Zigbee" in status()["cfg"]["upd_zb"].replace("zigbee", "Zigbee") and status()["upd"][1]["pct"] >= 0 and status()["upd"][0]["pct"] < 0, "Verbindung reisst ab: der Chip ist leer, es geht von selbst weiter")
+    expect(ok and status()["upd"][1]["pct"] >= 0 and status()["upd"][0]["pct"] < 0, "Schreiben scheitert: der Chip ist leer, es geht von selbst weiter")
     expect(not web("/factory")["ok"] and not web("/update/install")["ok"], "  waehrenddessen nichts anderes")
     ok = await until(lambda: "26.10.0.2" == st[k].current_version and not st[k].in_progress)
     n = 0
     for b in ZB["data"]:
         n = (n * 31 + b) & 0xFFFFFFFF
     p = [h.progress for h in hist if h.in_progress and h.has_progress]
-    expect(ok and f"ZB fertig, Summe {n}" in log and ZB["asked"] == 2 and "Neustart" not in log and max(p) >= 70, f"zweiter Versuch gelingt, Fortschritt bis {max(p):.0f} %, das Gateway laeuft weiter: {status()['upd'][1]['msg']}")
+    expect(ok and f"ZB fertig, Summe {n}" in log and ZB["asked"] == 1 and "Neustart" not in log and max(p) >= 70, f"zweiter Versuch gelingt, ohne neu zu laden, Fortschritt bis {max(p):.0f} %, das Gateway laeuft weiter: {status()['upd'][1]['msg']}")
     d = {e.object_id: e.key for e in (await x.list_entities_services())[0]}
     expect(await until(lambda: st[d["zigbee_firmware"]].state == "26.10.0.2 (aktuell)" and st[d["zigbee_netz"]].state is True), "  der Sensor zeigt die neue Version")
     ZB["data"] = image("9.9.9")
@@ -343,7 +350,7 @@ async def update(log):
 async def github():
     """Updates aus den Releases: das Gateway fragt nach der neuesten Version und nimmt nur, was unterschrieben ist"""
     gh = GitHub("test/repo")
-    gh.server(IP, 8443, ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"])
+    gh.server("127.0.0.1", 8443, ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"])
     log = []
     sim = subprocess.Popen([sys.argv[1], IP, SPK, "0"], stdout=subprocess.PIPE, text=True, env={**os.environ, "DGW_PSM": tempfile.mkdtemp() + "/psm"})
     atexit.register(sim.kill)
@@ -388,6 +395,31 @@ async def github():
     page = f"https://github.com/test/repo/releases/tag/v{NEXT}"
     expect(ok and status()["upd"][0]["new"] and status()["notes"] == page and gh.asked[-1] == "github.com/test/repo/releases/latest/download/SHA256SUMS.txt", "neues Release gefunden, nichts geladen")
     expect(await until(lambda: st[k].latest_version == NEXT) and st[k].release_url == page, "  Home Assistant zeigt es, mit der Seite dazu: " + st[k].release_url)
+    # die Firmware des Zigbee-Chips aus demselben Release
+    z = [e for e in (await x.list_entities_services())[0] if e.object_id == "zigbee_update"][0].key
+
+    async def zigbee(path, text):
+        web(path + "zigbee")
+        return await until(lambda: text in status()["upd"][1]["msg"] and status()["upd"][1]["pct"] < 0)
+
+    expect(await zigbee("/update/check?what=", "github.com antwortet mit 404") and not status()["upd"][1]["new"], "Release ohne Zigbee-Firmware: " + status()["upd"][1]["msg"])
+    zb = router("26.10.0.2")
+    gh.router = sign(zb)
+    gh.asked.clear()
+    expect(await zigbee("/update/check?what=", "Version 26.10.0.2 gefunden") and status()["upd"][1]["new"] and gh.asked[0] == "github.com/test/repo/releases/latest/download/LumiRouter-DGNWG02LM.bin" and len(gh.asked) == 3, "Zigbee-Firmware gefunden")
+    expect(await until(lambda: st[z].latest_version == "26.10.0.2") and st[z].current_version == "26.10.0.1", "  Home Assistant zeigt sie")
+    log.clear()
+    bad = {"ohne Unterschrift": (zb, "nicht unterschrieben"), "mit einem fremden Schluessel": (sign(zb, ec.generate_private_key(ec.SECP256R1())), "Unterschrift"), "ein Byte anders": (gh.router[:9999] + b"\0" + gh.router[10000:], "Unterschrift"),
+           "eine alte mit gueltiger Unterschrift": (sign(router("26.9.0.0")), "nicht neuer"), "die Firmware des Gateways": (sign(image(NEXT)[100000:200000]), "keine Router-Firmware")}
+    good = gh.router
+    for name, (gh.router, text) in bad.items():
+        expect(await zigbee("/update/install?what=", text) and not any(s.startswith("ZB") for s in log), f"  {name}: abgelehnt, der Chip bleibt wie er ist ({status()['upd'][1]['msg']})")
+    gh.router = good
+    n = 0
+    for b in zb:
+        n = (n * 31 + b) & 0xFFFFFFFF
+    expect(await zigbee("/update/install?eeprom=1&what=", "geschrieben") and f"ZB fertig, Summe {n}" in log and f"ZB Anfang {len(zb)}, Netz geloescht" in log and "Neustart" not in log, "  installiert, ohne die Unterschrift dahinter: " + status()["upd"][1]["msg"])
+    expect(await until(lambda: st[z].current_version == "26.10.0.2" and not st[z].in_progress) and not status()["upd"][1]["new"], "  danach ist nichts Neues mehr da")
     good = sign(image(NEXT))
     bad = {"ohne Unterschrift": (image(NEXT), "Unterschrift falsch"), "mit einem fremden Schluessel": (sign(image(NEXT), ec.generate_private_key(ec.SECP256R1())), "Unterschrift falsch"),
            "ein Byte anders": (good[:9999] + bytes([good[9999] ^ 1]) + good[10000:], "Unterschrift falsch"), "eine alte Firmware mit gueltiger Unterschrift": (sign(image("0.8.9")), "nicht neuer"),
@@ -502,6 +534,10 @@ async def wake(sim, log):
 async def main():
     srv = http.server.ThreadingHTTPServer((IP, 8199), Web)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if PART:
+        await github()
+        return bool(FAILS)
+    second = subprocess.Popen([sys.executable, "-W", "ignore", __file__, sys.argv[1], "github"], stdout=subprocess.PIPE, text=True)
     sim = subprocess.Popen([sys.argv[1], IP, SPK, "0"], stdout=subprocess.PIPE, text=True)
     SIM = [sim]
     atexit.register(lambda: SIM[0].kill())
@@ -531,7 +567,7 @@ async def main():
     expect(i.name == "dgw-a1b2c3" and i.mac_address == "04:CF:8C:A1:B2:C3" and i.esphome_version == VERSION and i.api_encryption_supported and i.api_encryption_provisionable and i.webserver_port == 80, f"Geraet: {i.name} {i.mac_address} {i.model} {i.manufacturer} {i.friendly_name} API {c.api_version}")
     ents, svcs = await c.list_entities_services()
     by = {e.object_id: e for e in ents}
-    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "firmware", *WAKE} and len(svcs) == 2, "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
+    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "firmware", "zigbee_update", *WAKE} and len(svcs) == 2, "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
     expect(len(by["licht"].effects) == 7 and by["licht"].supported_color_modes == [35], f"Effekte {by['licht'].effects}")
     expect(len(by["ton"].options) == 14 and "Türklopfen" in by["ton"].options, f"Toene {by['ton'].options}")
     f = by["lautsprecher"].supported_formats
@@ -832,7 +868,9 @@ async def main():
     web("/config", urllib.parse.urlencode({k: v for k, v in kept.items() if not k.endswith("_set")}).encode())
     expect({**status()["cfg"], "web_pass_set": 1} == kept, "  die Sicherung stellt alles wieder her, nur das Passwort nicht")
     SIM[0].kill(), SIM[0].wait()
-    await github()
+    print(second.communicate()[0], end="")
+    if second.returncode:
+        FAILS.append("github")
     print("FEHLER" if FAILS else "ALLE API-TESTS OK")
     return bool(FAILS)
 

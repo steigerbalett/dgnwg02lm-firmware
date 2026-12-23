@@ -16,10 +16,12 @@ input,select{display:block;font:inherit;width:100%;min-height:44px;margin-top:4p
 button{font:inherit;font-weight:600;min-height:44px;padding:9px 20px;border:0;border-radius:9px;background:var(--acc);color:var(--on)}
 :focus-visible{outline:3px solid var(--acc);outline-offset:2px}
 #msg{margin:14px 0 0}
+.lang{float:right;display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin:0 0 8px 12px}.lang button{all:unset;cursor:pointer;min-width:44px;min-height:44px;text-align:center;font-size:14px;color:var(--soft)}.lang button[aria-pressed=true]{background:var(--acc);color:var(--on);font-weight:600}.lang button:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
 </style>
 </head>
 <body>
 <form id="f">
+<div class="lang" id="lang" role="group" aria-label="Sprache"><button type="button" data-l="de" title="Deutsch">DE</button><button type="button" data-l="en" title="English">EN</button></div>
 <h1>Gateway mit dem WLAN verbinden</h1>
 <p>Nur 2,4-GHz-Netze. Danach startet das Gateway neu.</p>
 <label>WLAN-Name<input id="ssid" list="nets" maxlength="32" required></label>
@@ -30,12 +32,13 @@ button{font:inherit;font-weight:600;min-height:44px;padding:9px 20px;border:0;bo
 <p id="msg" role="status"></p>
 </form>
 <script>
-const $=i=>document.getElementById(i),sec={};
+/*lang.js*/
+const sec={};
 fetch('/sys/scan').then(r=>r.json()).then(j=>{for(const n of j.networks||[]){const s=Array.isArray(n)?n[0]:n.ssid,t=Array.isArray(n)?n[2]:n.security;if(!s)continue;sec[s]=t;const o=document.createElement('option');o.value=s;$('nets').appendChild(o)}}).catch(()=>{});
 $('ssid').onchange=()=>{const t=sec[$('ssid').value];if(t!==undefined)$('sec').value=t};
 $('f').onsubmit=e=>{e.preventDefault();const d={ssid:$('ssid').value,security:+$('sec').value,ip:1};if(d.security)d.key=$('key').value;
-$('msg').textContent='Sende ...';
-fetch('/sys/network',{method:'POST',body:JSON.stringify(d)}).then(r=>r.text()).then(()=>{$('msg').textContent='Gespeichert. Das Gateway verbindet sich mit dem WLAN und startet neu. Die neue IP-Adresse steht danach in deinem Router.'}).catch(x=>$('msg').textContent='Fehler: '+x)};
+$('msg').textContent=T('Sende ...');
+fetch('/sys/network',{method:'POST',body:JSON.stringify(d)}).then(r=>r.text()).then(()=>{$('msg').textContent=T('Gespeichert. Das Gateway verbindet sich mit dem WLAN und startet neu. Die neue IP-Adresse steht danach in deinem Router.')}).catch(x=>$('msg').textContent=T('Fehler: {}',x))};
 </script>
 </body>
 </html>

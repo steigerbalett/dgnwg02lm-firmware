@@ -281,9 +281,7 @@ static int check_signature(char *msg, int msglen)
 	int rc = sign_check(ota_total, read_new, key);
 
 	if (rc != SIGN_OK)
-		snprintf(msg, msglen, "%s", rc == SIGN_NONE ?
-			 "Die Firmware ist nicht unterschrieben" :
-			 "Die Unterschrift der Firmware ist falsch");
+		snprintf(msg, msglen, "%s", sign_text(rc));
 	else if (flash_drv_write(fl, hdr_buf, HDR_LEN, fd.fl_start) == WM_SUCCESS)
 		return 0;
 	return -1;

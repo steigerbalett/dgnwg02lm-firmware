@@ -8,6 +8,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PARTS = os.path.join(HERE, "../fremd.json")
 
 
+def parts():
+    with open(PARTS, encoding="utf-8") as f:
+        return json.load(f)
+
+
 def git(folder, *a):
     subprocess.run(["git", "-C", folder, "-c", "advice.detachedHead=false", *a], check=True)
 
@@ -17,23 +22,26 @@ def head(folder):
     return r.stdout.strip() if not r.returncode and os.path.isdir(os.path.join(folder, ".git")) else None
 
 
+def fetch(folder, name):
+    p = parts()[name]
+    if head(folder) != p["commit"]:
+        os.makedirs(folder, exist_ok=True)
+        if not os.path.isdir(os.path.join(folder, ".git")):
+            git(folder, "init", "-q")
+            git(folder, "remote", "add", "origin", p["repo"])
+        if "nur" in p:
+            git(folder, "sparse-checkout", "set", p["nur"])
+        git(folder, "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", p["commit"])
+        git(folder, "checkout", "-q", p["commit"])
+    if head(folder) != p["commit"]:
+        sys.exit(f"{name}: nicht die Fassung aus fremd.json")
+    print(f"{name}: {p.get('tag') or p['commit'][:10]}")
+
+
 def main(target):
-    for name, p in json.load(open(PARTS, encoding="utf-8")).items():
-        if not p["laden"]:
-            continue
-        folder = os.path.join(target, name)
-        if head(folder) != p["commit"]:
-            os.makedirs(folder, exist_ok=True)
-            if not os.path.isdir(os.path.join(folder, ".git")):
-                git(folder, "init", "-q")
-                git(folder, "remote", "add", "origin", p["repo"])
-            if "nur" in p:
-                git(folder, "sparse-checkout", "set", p["nur"])
-            git(folder, "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", p["commit"])
-            git(folder, "checkout", "-q", p["commit"])
-        if head(folder) != p["commit"]:
-            sys.exit(f"{name}: nicht die Fassung aus fremd.json")
-        print(f"{name}: {p.get('tag') or p['commit'][:10]}")
+    for name, p in parts().items():
+        if p["laden"]:
+            fetch(os.path.join(target, name), name)
 
 
 if __name__ == "__main__":

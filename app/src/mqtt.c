@@ -522,9 +522,9 @@ static void on_message(char *t, char *msg)
 			restart_note(WHY_BUTTON);
 			reboot_later(500);
 		} else if (!strcmp(msg, "update")) {
-			update_install(UPD_GW);
+			update_install(UPD_GW, 0);
 		} else if (!strcmp(msg, "update_zigbee")) {
-			update_install(UPD_ZIGBEE);
+			update_install(UPD_ZIGBEE, 0);
 		} else if (!strcmp(msg, "jn_reset")) {
 			static char m[80];
 

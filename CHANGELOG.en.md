@@ -1,0 +1,38 @@
+# Changes
+
+[Deutsch](CHANGELOG.md) | **English**
+
+## 0.9.2
+
+- **Web interface in English:** At the top right you switch between German and English, also in the Wi-Fi setup and in the initial version. When you open it for the first time, the language follows your browser. The names in Home Assistant and the diagnostics stay German
+- **Router firmware for the Zigbee chip from GitHub:** From now on it is ready-made in every release. The gateway looks for it once a day as well, shows it in the web interface and in Home Assistant and installs it at the press of a button. It has to be signed just like the firmware of the gateway
+- **Safer when flashing the Zigbee chip from the network:** The gateway first loads the complete file and checks it, only then does it erase the chip. If the connection breaks off, the router keeps running
+- **Guide:** Installing the router firmware is described step by step. README and all guides are available in English too
+- The firmware is 19 KB smaller in spite of the second language, because the web interface is now packed inside it
+
+## 0.9.1
+
+- **Alarm clock with light and sound:** The ring slowly gets brighter before the alarm time, then the tone starts and gets louder during the first minute. You set time, days, tone, volume, duration of the light and snooze in Home Assistant or in the web interface. A press of the button ends the alarm
+- The alarm clock runs on the gateway itself, even while Wi-Fi or Home Assistant are gone. If a short power cut has swallowed an alarm, it catches up on it up to 5 minutes later
+- **Time:** With MQTT, or if Home Assistant does not answer for 2 minutes after the start, the gateway asks a time server. Server and time zone can be set
+- New entities: Wecker, Weckzeit, Wecktage, Wecker klingelt, Weckton, Wecker-Lautstärke, Wecklicht vorher, Schlummern (alarm clock, time, days, ringing, tone, volume, light before, snooze)
+
+## 0.9.0
+
+- **Updates from GitHub:** The gateway asks for a new release once a day and shows it in the web interface and in Home Assistant, with a link to the changes. It is installed at the press of a button. Switch it off under System, "Look for updates". An address of your own still works and is then used instead of GitHub
+- **Signature:** Firmware from GitHub has to be signed with the key of this project and has to be newer than the running one. Until that is checked, nothing can start from the other bank
+- **Brightness in lux:** Instead of the raw value the gateway shows lux. The conversion is preliminary and too high in daylight, it will become more precise in a later version
+- **Night mode:** The limit is now in lux and is 3 at first. The old default 10 was below what the sensor delivers in the dark, so the night mode never switched on. A limit you have set yourself is converted
+- The light sensor can only be calibrated in the range in which it is suitable for that. An old calibration outside of it is dropped
+- The speaker and the updates follow redirects of the server, error messages name the server
+
+## 0.8.3
+
+First version in this repo. The README says what it can do. New compared with the private versions:
+
+- **Light sensor:** Bright rooms showed the raw value 0, now it is right again. The sensor now measures in two ranges and reaches 4800 instead of 1200
+- **Series of measurements for the light sensor:** "Measure" restarted the gateway instead of measuring. The series only stays until the curve of the sensor is known
+- **New tone "Türklopfen"** (knock on the door), deeper than in the preliminary version 0.8.2. "Westminster" and "Für Elise" are gone
+- "Fehler" (error) and "Erinnerung" (reminder) have different notes because they were distorted on the speaker. All melodies fade out more cleanly
+- The search for a microphone connector is gone
+- `/diag` also shows the measured values of the light sensor

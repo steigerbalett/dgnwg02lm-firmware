@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")"
 S=../../app/src
-python3 -c "import sys;sys.path.insert(0,'../../tools');import make_page as m;sys.exit(any(open('../../'+n).read()!=m.build(p) for n,p in m.FILES.items()))" || { echo "page.h oder page_mini.h ist veraltet: tools/make_page.py ausfuehren"; exit 1; }
+python3 test_page.py
 CF="-O1 -g -fsanitize=address,undefined -Iinc -I$S"
 T=${TMPDIR:-/tmp}
 gcc $CF -o "$T/dgw_test_ota" test_ota.c stubs.c $S/ota.c $S/layout.c $S/sounds.c $S/util.c

@@ -1,5 +1,15 @@
 # Änderungen
 
+**Deutsch** | [English](CHANGELOG.en.md)
+
+## 0.9.2
+
+- **Weboberfläche auf Englisch:** Oben rechts schaltest du zwischen Deutsch und Englisch um, auch in der WLAN-Einrichtung und der Initial-Version. Beim ersten Öffnen richtet sich die Sprache nach dem Browser. Die Namen in Home Assistant und die Diagnose bleiben deutsch
+- **Router-Firmware für den Zigbee-Chip von GitHub:** Sie liegt ab jetzt fertig in jedem Release. Das Gateway sucht sie einmal am Tag mit, zeigt sie in der Weboberfläche und in Home Assistant an und installiert sie auf Knopfdruck. Sie muss genauso signiert sein wie die Firmware des Gateways
+- **Sicherer beim Flashen des Zigbee-Chips aus dem Netz:** Das Gateway lädt die Datei erst vollständig und prüft sie, dann löscht es den Chip. Bricht die Verbindung ab, läuft der Router weiter
+- **Anleitung:** Das Aufspielen der Router-Firmware ist Schritt für Schritt beschrieben. README und alle Anleitungen gibt es auch auf Englisch
+- Die Firmware ist trotz der zweiten Sprache 19 KB kleiner, weil die Weboberfläche jetzt gepackt darin liegt
+
 ## 0.9.1
 
 - **Wecker mit Licht und Ton:** Der Ring wird vor der Weckzeit langsam hell, dann erklingt der Ton und wird in der ersten Minute lauter. Weckzeit, Tage, Ton, Lautstärke, Dauer des Lichts und Schlummern stellst du in Home Assistant oder in der Weboberfläche. Ein Druck auf die Taste beendet den Wecker

@@ -47,6 +47,10 @@ jobs:
         with:
           path: fremd
           key: fremd-${{ hashFiles('mw320/fremd.json') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: mw320/out/zigbee
+          key: zigbee-${{ hashFiles('zigbee/**', 'mw320/fremd.json') }}
       - name: Compiler und fremde Teile holen
         run: |
           sudo apt-get update -q
@@ -56,14 +60,18 @@ jobs:
         run: |
           make -C mw320 -j4 FREMD="$PWD/fremd"
           make -C mw320 -j4 FREMD="$PWD/fremd" INITIAL=1
+          python3 zigbee/bauen.py /tmp/router
           python3 mw320/tools/paket.py paket
       - name: Tests
         run: |
           python3 -m venv /tmp/venv
           /tmp/venv/bin/pip install -q --require-hashes -r tests/requirements.txt
-          DGW_PYTHON=/tmp/venv/bin/python tests/host/run.sh "$PWD/mw320/out/dgw/dgw.bin"
+          DGW_PYTHON=/tmp/venv/bin/python tests/host/run.sh "$PWD/mw320/out/dgw/dgw.bin" "$PWD/mw320/out/zigbee/LumiRouter-DGNWG02LM.bin"
           DGW_PYTHON=/tmp/venv/bin/python tests/host/swd.sh "$PWD/mw320/out"
           python3 mw320/tests/test_neues.py
+      - name: Dokumentation
+        continue-on-error: true # haelt weder die Firmware noch ein Release auf
+        run: python3 tests/test_docs.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware
@@ -72,6 +80,7 @@ jobs:
             mw320/out/dgw/LIZENZ.txt
             mw320/out/dgw-initial/dgw-initial.bin
             mw320/out/dgw-initial/LIZENZ.txt
+            mw320/out/zigbee/LumiRouter-DGNWG02LM.bin
           if-no-files-found: error
 
   emulator:
@@ -131,7 +140,7 @@ jobs:
             exit 1
           fi
           sudo apt-get install -yq --no-install-recommends python3-cryptography
-          for f in mw320/out/dgw/dgw.bin mw320/out/dgw-initial/dgw-initial.bin; do
+          for f in mw320/out/dgw/dgw.bin mw320/out/dgw-initial/dgw-initial.bin mw320/out/zigbee/LumiRouter-DGNWG02LM.bin; do
             python3 tools/signieren.py signieren "$f"
             python3 tools/signieren.py pruefen "$f"
           done

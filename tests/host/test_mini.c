@@ -25,7 +25,7 @@ static int req(const char *r, int len) { struct req q; memset(&q, 0, sizeof(q));
 int wlan_get_mac_address(uint8_t *m) { memcpy(m, "\x04\xcf\x8c\xa1\xb2\xc3", 6); return 0; }
 int main(void) {
 	static char big[80000]; int c, hl; uint32_t s = 0; strcpy(dev_ip, "192.168.1.50");
-	c = req("GET / HTTP/1.1\r\n\r\n", 0); EXPECT(c == 200 && strstr(outb, "Initial-Version") && strstr(outb, "</html>") && out_len < 5000, "Seite (%d Bytes)", out_len);
+	c = req("GET / HTTP/1.1\r\n\r\n", 0); EXPECT(c == 200 && strstr(outb, "Initial-Version") && strstr(outb, "</html>") && out_len < 12000, "Seite (%d Bytes)", out_len);
 	c = req("GET /status HTTP/1.1\r\n\r\n", 0); EXPECT(c == 200 && strstr(outb, "{\"version\":\"0.7.0 initial\",\"ip\":\"192.168.1.50\"") && outb[out_len - 1] == '}' && out_len < 500, "Status: %s", strstr(outb, "{"));
 	hl = sprintf(big, "POST /ota HTTP/1.1\r\nX-DGW: 1\r\nContent-Length: 70000\r\n\r\n"); for (int i = 0; i < 70000; i++) { big[hl + i] = (char)(i * 7 + (i >> 8)); s = s * 31 + (uint8_t)big[hl + i]; }
 	c = req(big, hl + 70000); EXPECT(c == 200 && got == 70000 && sum == s && rebooted && note == WHY_UPDATE, "Update: 70000 Bytes, Neustart"); rebooted = 0; c = req(big, hl + 3000); EXPECT(c == 400 && aborts == 1 && !rebooted, "abgebrochen -> 400");

@@ -457,7 +457,13 @@ async def part_zigbee_ha():
     ha.update_command(k, E.UpdateCommand.INSTALL)
     expect(await wait(d, lambda: st[k].in_progress), "Installation beginnt")
     ok = await wait(d, lambda: d.find("text", "Verbindung unterbrochen"), 40)
-    expect(ok, f"Verbindung reisst nach dem Loeschen ab ({clock() - t:.1f} s)")
+    c, b = await web("/jn5169/net")
+    expect(ok and json.loads(b)["net"] == "joined" and not d.find("zigbee", "Programmiermodus"), f"Verbindung reisst beim Laden ab ({clock() - t:.1f} s): der Chip ist unberuehrt, " + b.decode())
+    expect(await wait(d, lambda: not st[k].in_progress), "  und Home Assistant sieht das Ende")
+    d.cmd.put(("zigbee-fehler", 12000))
+    ha.update_command(k, E.UpdateCommand.INSTALL)
+    ok = await wait(d, lambda: d.find("text", "[update] Schreiben bei"), 60)
+    expect(ok, f"Schreiben scheitert nach dem Loeschen ({clock() - t:.1f} s)")
     # in der Pause vor dem zweiten Versuch: alle anderen Wege zum Chip sind frei, der Neustart wartet
     c, b = await web("/jn5169/net")
     expect(c == 200 and json.loads(b)["net"] == "none", "der leere Chip antwortet nicht: " + b.decode())
@@ -543,16 +549,16 @@ async def part_github():
     gh = github.GitHub("steigerbalett/dgnwg02lm-firmware").server(emu.PC, 443, ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"])
     slow = []
 
-    async def result(text, sec=40):
+    async def result(text, sec=40, what=0):
         t = clock()
         while clock() - t < sec:
             t1 = clock()
             u = json.loads((await web("/status", timeout=100))[1])
             slow.append(clock() - t1)
-            if text in u["upd"][0]["msg"] and u["upd"][0]["pct"] < 0:
+            if text in u["upd"][what]["msg"] and u["upd"][what]["pct"] < 0:
                 return u
             await sleep(0.3)
-        expect(False, f"{text}: {u['upd'][0]}")
+        expect(False, f"{text}: {u['upd'][what]}")
         return u
     gh.version = d.newer
     c, b = await web("/update/check", b"")
@@ -569,6 +575,26 @@ async def part_github():
     expect(len(slow) > 4, f"  die Weboberflaeche antwortet waehrenddessen, laengstens nach {max(slow):.1f} s ({len(slow)} Mal gefragt)")
     c, b = await web("/rollback", b"", timeout=60)
     expect(c != 200, "  auch nicht von Hand: " + b.decode())
+    # der Zigbee-Chip aus demselben Release, mit einer Datei so gross wie die echte
+    zb = b"\x0f\x03\x00\x0b" + os.urandom(90000) + b"lumi.gw_router.v1" + os.urandom(60000) + b"Version: 26.10.0.9\0" + os.urandom(5000)
+    gh.router = github.sign(zb, ec.generate_private_key(ec.SECP256R1()))
+    await web("/update/check?what=zigbee", b"")
+    u = await result("26.10.0.9", what=1)
+    expect(u["upd"][1]["new"], "neue Zigbee-Firmware gefunden: " + u["upd"][1]["msg"])
+    n = d.mark()
+    await web("/update/install?what=zigbee", b"")
+    u = await result("Unterschrift der Firmware ist falsch", 100, 1)
+    expect(not d.find("zigbee", "Programmiermodus"), "  mit fremdem Schluessel unterschrieben: der Chip bleibt unberuehrt")
+    gh.router = github.sign(zb)
+    t = clock()
+    await web("/update/install?what=zigbee", b"")
+    u = await result("geschrieben", 200, 1)
+    f = await d.flash("zigbee-flash")
+    expect(bytes(f[:len(zb)]) == zb[4:] + b"\xff" * 4, f"  richtige Unterschrift: {u['upd'][1]['msg']} ({clock() - t:.1f} s), die Unterschrift selbst kommt nicht in den Chip")
+    c, b = await web("/jn5169/net")
+    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.9"} and not d.find("start", since=n), "  Router laeuft, das Gateway auch: " + b.decode())
+    low = [min(e[2]["heap"]) if isinstance(e[2]["heap"], (list, tuple)) else e[2]["heap"] for e in d.lines[n:] if e[1] == "stand" and e[2]["heap"]]
+    print("      freier Speicher dabei mindestens", min(low) if low else "?")
     gh.data = github.sign(fw)
     n, t = d.mark(), clock()
     c, b = await web("/update/install", b"")

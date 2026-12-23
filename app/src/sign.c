@@ -9,6 +9,12 @@
 
 #define SIG_LEN 64
 
+const char *sign_text(int rc)
+{
+	return rc == SIGN_NONE ? "Die Firmware ist nicht unterschrieben" :
+				 "Die Unterschrift der Firmware ist falsch";
+}
+
 /* read = like ota.c from the bank, 0 = worked. key = public key, 65 bytes. */
 int sign_check(uint32_t len, int (*read)(uint8_t *b, uint32_t n, uint32_t at),
 	       const uint8_t *key)

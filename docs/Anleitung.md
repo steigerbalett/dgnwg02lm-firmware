@@ -1,8 +1,10 @@
 # Anleitung: eigene Firmware auf dem Xiaomi Gateway 2
 
+**Deutsch** | [English](Anleitung.en.md)
+
 Gilt für das chinesische Gateway 2 mit der Modellnummer **DGNWG02LM** (lumi.gateway.v3). Die europäische Ausführung DGNWG05LM ist ein anderes Gerät mit einem anderen Hauptchip, dort passt nichts davon.
 
-Der Ablauf in Kurzform: öffnen, Initial-Version per SWD schreiben, zusammenbauen, den Rest im Browser. Danach muss das Gateway nicht mehr geöffnet werden. Ein Rückweg zur ursprünglichen Firmware ist nicht vorgesehen.
+Der Ablauf in Kurzform: öffnen, Initial-Version per SWD schreiben, zusammenbauen, den Rest im Browser. Das sind die Firmware des Gateways und die [Router-Firmware für den Zigbee-Chip](#9-zigbee-chip). Danach muss das Gateway nicht mehr geöffnet werden. Ein Rückweg zur ursprünglichen Firmware ist nicht vorgesehen.
 
 ## 1. Sicherheit
 
@@ -79,6 +81,9 @@ Die Initial-Version richtet nur das WLAN ein und nimmt Updates an. Die normale F
 1. Unter **Einstellungen** zuerst ein **Web-Passwort** mit mindestens 8 Zeichen setzen. Der Benutzername ist bei der Anmeldung egal.
 2. Unter **Licht & Ton** Farben und einen Ton ausprobieren.
 3. Bei Bedarf den **Namen im Netzwerk** ändern.
+4. Den Zigbee-Chip mit der [Router-Firmware](#9-zigbee-chip) flashen, wenn das Gateway dein Zigbee-Netz erweitern soll.
+
+Oben rechts schaltest du die Weboberfläche zwischen Deutsch und Englisch um. Die Wahl gilt für diesen Browser. Die Namen in Home Assistant bleiben deutsch.
 
 ## 7. WLAN einrichten
 
@@ -186,20 +191,39 @@ Darunter steht eine **Messreihe für den Lichtsensor**. Sie speichert Rohwerte z
 
 ## 9. Zigbee-Chip
 
-Der JN5169 wird mit dem Lumi Router zum Zigbee-Router für Zigbee2MQTT oder ZHA. **Das lässt sich nicht rückgängig machen.** Geräte, die am Gateway angelernt waren, sind danach nicht mehr verbunden.
+Der Zigbee-Chip (JN5169) ist ein zweiter Chip mit einer eigenen Firmware. Mit dem Lumi Router wird er zum Zigbee-Router für Zigbee2MQTT oder ZHA und verlängert die Reichweite deines Netzes. **Das lässt sich nicht rückgängig machen.** Geräte, die am Gateway angelernt waren, sind danach nicht mehr verbunden.
 
-1. Router-Firmware bauen, siehe [zigbee/README.md](../zigbee/README.md).
-2. Weboberfläche, **Zigbee > Zigbee-Chip flashen**, Datei wählen. Nur beim allerersten Flashen "Zigbee-Netz löschen (EEPROM)" anhaken, später weglassen.
-3. "Flashen" dauert 1 bis 3 Minuten.
-4. In Zigbee2MQTT oder ZHA das Anlernen einschalten, dann in der Weboberfläche "Kopplung starten".
+Das Gehäuse bleibt zu. Die Firmware des Gateways schreibt die Datei selbst auf den Zigbee-Chip, sie muss also schon laufen. Die Initial-Version kann das nicht.
+
+### Zum ersten Mal aufspielen
+
+Mach das in der Weboberfläche und nicht über das Update in Home Assistant, dort fehlt der Haken aus Schritt 2.
+
+1. **Zigbee > Zigbee-Chip flashen** öffnen und "Chip-Info" drücken. Beginnt die Antwort mit `JN5169, Chip-ID`, ist der Chip erreichbar.
+2. **"Zigbee-Netz löschen (EEPROM)" anhaken.** Dort liegen noch Daten der alten Firmware. Der Haken gehört nur zum allerersten Flashen.
+3. Die Router-Firmware auswählen, auf einem der beiden Wege:
+   - **Von GitHub:** Unter **System > Nach Updates suchen** "Jetzt suchen" drücken. Danach steht unter **Zigbee > Zigbee-Chip flashen** der Knopf "Version 26.10.0.2 installieren", oder eine neuere. Das Gateway lädt die Datei selbst und prüft ihre Unterschrift.
+   - **Als Datei:** `LumiRouter-DGNWG02LM.bin` aus dem [neuesten Release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases/latest) herunterladen, "Datei wählen", dann "Flashen".
+4. 1 bis 3 Minuten warten und so lange den Strom nicht trennen. Zum Schluss meldet die Seite, dass der Router läuft, und bei "Installiert" steht die neue Version.
+5. In Zigbee2MQTT oder ZHA das Anlernen einschalten, dann in der Weboberfläche unter **Router anlernen** "Kopplung starten" drücken. Steht dort "mit dem Zigbee-Netz verbunden" und ein Kanal, ist der Router fertig.
+
+### Später aktualisieren
+
+Neue Fassungen findet das Gateway selbst, siehe [Updates](#10-updates). Lass den Haken bei "Zigbee-Netz löschen (EEPROM)" dann weg: Der Router behält sein Netz und muss nicht neu angelernt werden.
+
+Bricht das Laden von GitHub ab, bleibt die alte Firmware auf dem Chip. Scheitert das Schreiben fünfmal, ist der Chip leer und antwortet nicht. Er lässt sich trotzdem jederzeit neu flashen.
+
+Selbst bauen kannst du die Router-Firmware auch, siehe [zigbee/README.md](../zigbee/README.md).
 
 ## 10. Updates
 
 ### Von GitHub
 
-Das Gateway fragt einmal am Tag bei GitHub nach einem neuen Release. Gibt es eins, steht es unter **System > Nach Updates suchen** und in Home Assistant als Update "Firmware". Installiert wird erst, wenn du dort auf "installieren" klickst. Das Gateway prüft die Unterschrift der Datei und lehnt alles ab, was nicht aus diesem Projekt stammt oder nicht neuer ist.
+Das Gateway fragt einmal am Tag bei GitHub nach einem neuen Release, für sich und für den Zigbee-Chip. Gibt es etwas Neues, steht es unter **System > Nach Updates suchen** und in Home Assistant als Update "Firmware" oder "Zigbee-Firmware". Installiert wird erst, wenn du dort auf "installieren" klickst. Das Gateway prüft die Unterschrift der Datei und lehnt alles ab, was nicht aus diesem Projekt stammt oder nicht neuer ist.
 
-"Jetzt suchen" fragt sofort. Soll das Gateway keine Verbindung ins Internet aufbauen, nimm den Haken bei "Gateway-Firmware auf GitHub suchen" weg. Von einer Fassung vor 0.9.0 aus geht das erste Update noch von Hand:
+Beim Zigbee-Chip dauert das Schreiben ein bis zwei Minuten, so lange ist der Router aus. Sein Netz behält er.
+
+"Jetzt suchen" fragt sofort. Soll das Gateway keine Verbindung ins Internet aufbauen, nimm den Haken bei "Firmware für Gateway und Zigbee-Chip auf GitHub suchen" weg. Von einer Fassung vor 0.9.0 aus geht das erste Update noch von Hand:
 
 ### Von Hand
 
@@ -211,7 +235,7 @@ Auf dem Gateway läuft noch eine Fassung vor 0.8? Dann lies zuerst "Frühere Ver
 
 Die Datei kann auch in Home Assistant liegen: als `dgw.bin` in `config/www` ablegen und unter **System > Nach Updates suchen** die Adresse eintragen, zum Beispiel `https://homeassistant.local:8123/local/dgw.bin`. Dateien dort sind im Netz ohne Anmeldung abrufbar. Hänge Home Assistant also nicht ungeschützt ins Internet, sonst verteilst du die Firmware mit. Eine eigene Adresse gilt statt GitHub, eine Unterschrift braucht die Datei dort nicht.
 
-Die Router-Firmware für den Zigbee-Chip geht genauso, mit einer eigenen Adresse, zum Beispiel `https://homeassistant.local:8123/local/zigbee.bin`. Die Datei muss Version 26.10.0.2 oder neuer sein. Das Schreiben dauert ein bis zwei Minuten, so lange ist der Router aus. Sein Netz behält er. Scheitert es fünfmal, bleibt der Chip leer, dann die Datei unter **Zigbee > Zigbee-Chip flashen** noch einmal einspielen.
+Die Router-Firmware für den Zigbee-Chip geht genauso, mit einer eigenen Adresse, zum Beispiel `https://homeassistant.local:8123/local/zigbee.bin`. Die Datei muss Version 26.10.0.2 oder neuer sein.
 
 ### Einstellungen sichern
 
@@ -248,7 +272,9 @@ Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
 | Update: "Die Unterschrift der Firmware ist falsch" | Noch einmal versuchen. Bleibt es dabei, nicht installieren und im Repo ein Issue öffnen |
 | Der Wecker klingelt nicht | Steht in der Übersicht die richtige Uhrzeit? Wenn nicht, erreicht das Gateway weder Home Assistant noch den Zeitserver. Unter **Einstellungen > Uhrzeit** geht auch dein Router, zum Beispiel `fritz.box` |
 | Keine Sprachausgabe | interne URL und TLS-Profil in Home Assistant prüfen, siehe [Home Assistant](#8-home-assistant) |
-| Zigbee-Zustand "meldet sein Netz aber nicht" | Router-Firmware ist älter als 26.10.0.1, neu bauen und flashen |
-| Zigbee-Firmware "neuer ist ..." | Router-Firmware neu bauen und flashen, ohne "Zigbee-Netz löschen". Das ist nicht dringend, solange der Router läuft |
+| Zigbee-Zustand "meldet sein Netz aber nicht" | Router-Firmware ist älter als 26.10.0.1, die [neueste einspielen](#später-aktualisieren) |
+| Zigbee-Firmware "neuer ist ..." | [Neueste einspielen](#später-aktualisieren), ohne "Zigbee-Netz löschen". Das ist nicht dringend, solange der Router läuft |
+| Zigbee-Firmware "nicht erkannt" | Auf dem Chip ist eine andere oder sehr alte Firmware, oder keine. Zeigt "Chip-Info" den Chip an, die [Router-Firmware aufspielen](#9-zigbee-chip) |
+| Der Router findet kein Netz | Ist das Anlernen in Zigbee2MQTT oder ZHA noch eingeschaltet? Es endet dort nach einigen Minuten. Der Router sucht alle 10 Sekunden weiter |
 | ST-Link findet den Chip nicht | Reset-Kabel kurz an GND halten und das Skript gleich noch einmal starten, siehe [Abschnitt 5](#5-initial-version-flashen). GND an beiden Geräten? SWDIO und SWCLK vertauscht? 3,3 V an Pin 2 gemessen? |
 

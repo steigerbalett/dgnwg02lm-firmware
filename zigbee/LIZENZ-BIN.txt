@@ -1,0 +1,45 @@
+Lizenz der Router-Firmware für den Zigbee-Chip (LumiRouter-DGNWG02LM.bin)
+=========================================================================
+
+Kurz auf Deutsch (rechtlich gilt der englische Text darunter): Du darfst die Firmware
+kostenlos benutzen und weitergeben, immer zusammen mit dieser Datei und nur für Geräte mit
+einem Chip von NXP. Der Lumi Router ist von Igor Listopad und steht unter der Apache-Lizenz
+2.0, für dieses Gateway hat ihn steigerbalett angepasst. Die Quellen
+https://github.com/igorlistopad und https://github.com/steigerbalett müssen immer genannt
+bleiben. Keine Gewährleistung.
+
+
+This file belongs to LumiRouter-DGNWG02LM.bin, the router firmware for the Zigbee chip NXP
+JN5169 in the DGNWG02LM gateway. Pass the firmware on only together with it. The firmware
+contains
+
+1. Lumi Router by Igor Listopad, https://github.com/igorlistopad/Lumi-Router-JN5169,
+   Apache License, Version 2.0 (text at the end).
+   Changed by steigerbalett for the DGNWG02LM: board, serial commands, state of the network
+   and version over the serial line. The changes are in the folder zigbee of
+   https://github.com/steigerbalett/dgnwg02lm-firmware, under the same license.
+
+2. Parts of the SDK JN-SW-4170 by NXP, with this notice:
+
+   This software is owned by NXP B.V. and/or its supplier and is protected under applicable
+   copyright laws. All rights are reserved. We grant You, and any third parties, a license to
+   use this software solely and exclusively on NXP products [NXP Microcontrollers such as
+   JN5168, JN5179]. You, and any third parties must reproduce the copyright and warranty
+   notice and any other legend of ownership on each copy or partial copy of the software.
+
+   THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS
+   OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+   MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+   EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+   SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION)
+   HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+   TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+   SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+   Copyright NXP B.V. 2012-2016. All rights reserved
+
+3. Small routines of the compiler: libgcc under the GCC Runtime Library Exception, and
+   memcmp, memcpy and memset from newlib (https://sourceware.org/newlib/).
+
+The names of the companies only say what the firmware is made for. None of them supports it.

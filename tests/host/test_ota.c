@@ -22,7 +22,7 @@ int fails;
 /* sign.c selbst prueft test_sign.py. Hier: Es bekommt genau die Datei, und solange es nicht zustimmt, hat die Bank keinen Kopf */
 static const uint8_t *want; static int sign_rc, sign_ok, headless; static const uint8_t pub[65] = { 4 };
 void sign_look(uint32_t bank) { headless = 1; for (int i = 0; i < 200; i++) headless &= FL[bank + i] == 0xff; }
-int sign_check(uint32_t len, int (*read)(uint8_t *b, uint32_t n, uint32_t at), const uint8_t *key) { static uint8_t b[512]; uint32_t a, n; sign_ok = key == pub; for (a = 0; a < len; a += n) { n = len - a < 512 ? len - a : 512; sign_ok &= !read(b, n, a) && !memcmp(b, want + a, n); } sign_ok &= !read(b, 8, 196) && !memcmp(b, want + 196, 8); sign_look(other()); return sign_rc; }
+const char *sign_text(int rc) { return rc == SIGN_NONE ? "nicht unterschrieben" : "Unterschrift falsch"; } int sign_check(uint32_t len, int (*read)(uint8_t *b, uint32_t n, uint32_t at), const uint8_t *key) { static uint8_t b[512]; uint32_t a, n; sign_ok = key == pub; for (a = 0; a < len; a += n) { n = len - a < 512 ? len - a : 512; sign_ok &= !read(b, n, a) && !memcmp(b, want + a, n); } sign_ok &= !read(b, 8, 196) && !memcmp(b, want + 196, 8); sign_look(other()); return sign_rc; }
 #define EXPECT(c, ...) do { if (!(c)) { fails++; printf("FAIL: "); printf(__VA_ARGS__); printf("\n"); } else { printf("ok:   "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 /* Kennung ueberall unkenntlich machen und die Pruefsummen der Segmente neu rechnen */
 static void foreign(uint8_t *b, long n) {

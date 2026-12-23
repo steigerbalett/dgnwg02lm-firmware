@@ -144,6 +144,7 @@ const char *wake_tone(void);	/* its name */
 #define SIGN_OK 1
 #define SIGN_NONE 0
 #define SIGN_WRONG -1
+const char *sign_text(int rc);	/* for people */
 int sign_check(uint32_t len, int (*read)(uint8_t *b, uint32_t n, uint32_t at),
 	       const uint8_t *key);
 
@@ -330,6 +331,7 @@ int jn_empty(void);
 unsigned jn_changes(void);
 void jn_poll(void);
 #define JN_NEWEST "26.10.0.2"	/* the newest one, see zigbee/ */
+#define ZB_FILE "LumiRouter-DGNWG02LM.bin"	/* its name in the releases */
 extern volatile int jn_busy;
 
 /* ---- layout.c ---- */
@@ -400,7 +402,7 @@ const char *update_url(int what);	/* "" = does not look for updates */
 const char *update_repo(void);	/* on GitHub, "" = not in this firmware */
 const char *update_notes(int what);	/* page of the new version or "" */
 void update_check(int what);
-void update_install(int what);
+void update_install(int what, int eeprom);
 void update_changed(int what);
 int update_available(int what);
 const char *update_installed(int what);	/* "" = not known */

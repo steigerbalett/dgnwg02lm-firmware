@@ -64,11 +64,17 @@ struct req {
 	int pre_len;
 };
 
-/* the pages: app/web, converted by tools/make_page.py */
+/* the pages: app/web, converted by tools/make_page.py. The big one is packed with
+ * gzip, every browser unpacks it. */
+#define HTML "text/html; charset=utf-8"
 #ifdef DGW_MINI
 #include "page_mini.h"
+#define PAGE_TYPE HTML
+#define PAGE_LEN (sizeof(page) - 1)
 #else
 #include "page.h"
+#define PAGE_TYPE HTML "\r\nContent-Encoding: gzip"
+#define PAGE_LEN sizeof(page)
 #endif
 
 /* ------------------------------------------------------------------ */
@@ -657,16 +663,16 @@ static void h_config(struct req *r)
 		strcpy(cfg.ntp, v);
 		clock_server();
 	}
-	for (i = 0; i < UPD_N; i++)
-		if (!form_get((char *)body, link[i].key, url, sizeof(url)) &&
-		    strcmp(url, link[i].to)) {
+	for (i = 0; i < UPD_N; i++) {
+		if (form_get((char *)body, link[i].key, url, sizeof(url)))
+			strcpy(url, link[i].to);
+		if (strcmp(url, link[i].to) ||
+		    (!url[0] && git != cfg.upd_git)) {
 			strcpy(link[i].to, url);
 			update_changed(i);
 		}
-	if (git != cfg.upd_git && !cfg.upd_url[0])
-		update_changed(UPD_GW);
-	for (i = 0; i < UPD_N; i++)
 		relist |= had[i] != (update_url(i)[0] != 0);
+	}
 	if (relist)
 		ha_tones_changed();	/* the entity comes or goes */
 	cfg_save();
@@ -1002,8 +1008,7 @@ static void h_setup(struct req *r)
 	} else {
 		/* also for every other address. Phones ask for one after joining
 		 * and show the page when the answer is not theirs. */
-		send_resp(r->fd, 200, "text/html; charset=utf-8", setup_page,
-			  sizeof(setup_page) - 1);
+		send_resp(r->fd, 200, HTML, setup_page, sizeof(setup_page) - 1);
 	}
 }
 
@@ -1026,7 +1031,10 @@ static void handle(struct req *r)
 	if (!cfg.web_pass[0] && r->foreign) {
 		send_msg(r->fd, 403, 0, "Das Gateway kennt diese Adresse nicht. "
 			 "Bitte die IP-Adresse oder den Hostnamen benutzen, oder "
-			 "ein Web-Passwort setzen, dann geht jede Adresse.");
+			 "ein Web-Passwort setzen, dann geht jede Adresse. / "
+			 "The gateway does not know this address. Please use "
+			 "its IP address or its hostname, or set a web "
+			 "password, then every address works.");
 		return;
 	}
 	if (post && !r->xdgw) {
@@ -1034,8 +1042,7 @@ static void handle(struct req *r)
 		return;
 	}
 	if (get && !strcmp(r->path, "/")) {
-		send_resp(r->fd, 200, "text/html; charset=utf-8", page,
-			  sizeof(page) - 1);
+		send_resp(r->fd, 200, PAGE_TYPE, (const char *)page, PAGE_LEN);
 	} else if (get && !strcmp(r->path, "/status")) {
 		h_status(r->fd);
 #ifdef DGW_MINI
@@ -1078,8 +1085,10 @@ static void handle(struct req *r)
 		send_msg(r->fd, ok ? 200 : 400, ok,
 			 ok ? "Suche ..." : "Keine Adresse gespeichert");
 	} else if (post && !strcmp(r->path, "/update/install")) {
+		char v[4] = "";
 		int what = upd_what(r), ok;
-		update_install(what);
+		form_get(r->query, "eeprom", v, sizeof(v));
+		update_install(what, v[0] == '1');
 		ok = update_percent(what) >= 0;
 		send_msg(r->fd, ok ? 200 : 400, ok,
 			 ok ? "Installiere ..." : "Geht gerade nicht");

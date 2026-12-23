@@ -866,7 +866,7 @@ static void cmd_update(const uint8_t *p, const uint8_t *e)
 			cmd = f.v;
 	}
 	if (what >= 0 && cmd == 1)
-		update_install(what);
+		update_install(what, 0);
 	else if (what >= 0 && cmd == 2)
 		update_check(what);
 }

@@ -1,5 +1,7 @@
 # Fremde Teile und Marken
 
+**Deutsch** | [English](THIRD_PARTY.en.md)
+
 Der eigene Code in diesem Repo steht unter der Apache-Lizenz 2.0 (`LICENSE`), der Hinweis auf die Quelle steht in `NOTICE`. Ausnahmen und Voraussetzungen:
 
 | Teil | Wo | Lizenz |
@@ -12,7 +14,7 @@ Der eigene Code in diesem Repo steht unter der Apache-Lizenz 2.0 (`LICENSE`), de
 
 - **Marvell-SDK** ([amazon-freertos](https://github.com/aws/amazon-freertos), `vendors/marvell`): Zum Bauen nötig, aber nicht enthalten. Es gilt das "Marvell Use License Agreement for public github" (`vendors/marvell/LICENSE`). Abschnitt 2.1 (iii) erlaubt die Weitergabe in fertiger Form als Teil eigener Software für Chips von Marvell. Nach Abschnitt 3.2 gehört dazu eine Lizenz mit mindestens demselben Schutz: **jede `.bin` nur zusammen mit ihrer `LIZENZ.txt`**. Zerlegen der Bibliotheken ist verboten.
 - **FreeRTOS** (MIT), **lwIP** (BSD) und **Eclipse Paho MQTT** (EDL 1.0): werden beim Bauen geholt, ihre Lizenztexte kommen in die `LIZENZ.txt`.
-- **NXP-SDK** für den Zigbee-Chip: liegt beim Lumi Router, nicht hier. NXP erlaubt die Nutzung nur auf NXP-Chips.
+- **Lumi Router** (Apache-2.0) und **NXP-SDK** für den Zigbee-Chip: `zigbee/bauen.py` holt sie beim Bauen. NXP erlaubt die Nutzung nur auf NXP-Chips, und der Vermerk von NXP gehört zu jeder Kopie: **`LumiRouter-DGNWG02LM.bin` nur zusammen mit `LIZENZ-ZIGBEE.txt`**.
 
 Der Code ist unabhängig geschrieben. Anschlüsse und Einstellungen der Hardware wurden am eigenen Gerät ermittelt, soweit sie nötig sind, damit diese Firmware darauf läuft.
 

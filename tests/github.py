@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../
 import signieren     # noqa: E402
 
 KEY = ec.derive_private_key(1234567, ec.SECP256R1())     # gehoert zu mw320/tests/test_key.h, kein Geheimnis
+ROUTER = "LumiRouter-DGNWG02LM.bin"
 NAMES = ("github.com", "release-assets.githubusercontent.com")
 ASSET = "/github-production-release-asset/1234/" + "a1b2-" * 7 + "?sp=r&sv=2018-11-09&sr=b&se=2026-12-23T15%3A25%3A35Z&sig=" + "Ab%2F9" * 110
 
@@ -19,6 +20,7 @@ def sign(data, key=KEY):
 class GitHub:
     def __init__(self, repo):
         self.repo, self.version, self.data, self.cut, self.how, self.asked = repo, "", b"", 0, "", []
+        self.router = b""       # die Firmware des Zigbee-Chips im selben Release
 
     def answer(self, host, path):
         """(Status, Adresse der Weiterleitung oder None)"""
@@ -29,7 +31,9 @@ class GitHub:
             if self.how == "kreis":
                 return 302, "https://github.com" + path
             return 302, "https://release-assets.githubusercontent.com" + ASSET + ("x" * 2000 if self.how == "lang" else "")
-        return (200, None) if host == NAMES[1] and path == ASSET else (404, None)
+        if host == NAMES[0] and path == f"{base}download/v{self.version}/{ROUTER}" and self.router:
+            return 302, "https://release-assets.githubusercontent.com" + ASSET + ROUTER
+        return (200, None) if host == NAMES[1] and path in (ASSET, ASSET + ROUTER) else (404, None)
 
     def server(self, ip, port, alg):
         me = self
@@ -51,7 +55,7 @@ class GitHub:
                 if to:
                     self.send_header("Location", to)
                 self.send_header("Set-Cookie", "_gh_sess=" + "x" * 900)
-                d = me.data if code == 200 else b""
+                d = b"" if code != 200 else me.router if self.path.endswith(ROUTER) else me.data
                 self.send_header("Content-Length", str(len(d)))
                 self.end_headers()
                 try:

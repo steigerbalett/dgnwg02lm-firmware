@@ -1,5 +1,7 @@
 # Aufbau, Bauen und Tests
 
+**Deutsch** | [English](README.en.md)
+
 Der Code der Firmware liegt in `../app`. Hier ist alles, was sie mit dem Marvell-SDK aus [amazon-freertos](https://github.com/aws/amazon-freertos) verbindet. Dessen Lizenz erlaubt, eine fertige `.bin` zusammen mit einem passenden Lizenztext weiterzugeben.
 
 | Teil | Fassung |
@@ -8,7 +10,7 @@ Der Code der Firmware liegt in `../app`. Hier ist alles, was sie mit dem Marvell
 | FreeRTOS | FreeRTOS-Kernel V10.4.3-LTS-Patch-3, FPU wird benutzt |
 | Netzwerk | lwIP 2.2.1 |
 | Firmware des WLAN-Chips | 14.88.36.p135, steckt gepackt in der `.bin` und passt genau zum Treiber daneben |
-| Größe | 547 KB, Initial-Version 387 KB, Platz ist für je 1024 KB |
+| Größe | 543 KB, Initial-Version 397 KB, Platz ist für je 1024 KB |
 
 ## Wenn eine neue Firmware nicht läuft
 
@@ -29,9 +31,9 @@ make -j4 INITIAL=1
 
 `holen.py` legt die vier fremden Projekte neben dieses Repo, genau in der Fassung aus `fremd.json`. Liegen sie woanders, nimm `holen.py <Ordner>` und `make FREMD=<Ordner>`.
 
-Ergebnis: `out/dgw/dgw.bin` und `out/dgw-initial/dgw-initial.bin`, jeweils mit `LIZENZ.txt`. Mit GCC 13.2 aus Ubuntu 24.04 ist das Ergebnis immer Byte für Byte gleich: Das Datum darin ist das des letzten Commits, der `app` oder `neu` geändert hat.
+Ergebnis: `out/dgw/dgw.bin` und `out/dgw-initial/dgw-initial.bin`, jeweils mit `LIZENZ.txt`. Mit GCC 13.2 aus Ubuntu 24.04 ist das Ergebnis immer Byte für Byte gleich: Das Datum darin ist das des letzten Commits, der `app` oder `mw320` geändert hat.
 
-Eine neue Fassung herausgeben: `VERSION` im `Makefile` erhöhen, Abschnitt in `CHANGELOG.md` schreiben, pushen.
+Eine neue Fassung herausgeben: `VERSION` im `Makefile` erhöhen, je einen Abschnitt in `CHANGELOG.md` und `CHANGELOG.en.md` schreiben, pushen.
 
 ## Weitergeben
 
