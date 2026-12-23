@@ -1,0 +1,206 @@
+# Anleitung: eigene Firmware auf dem Xiaomi Gateway 2
+
+Gilt für das chinesische Gateway 2 mit der Modellnummer **DGNWG02LM** (lumi.gateway.v3). Die europäische Ausführung DGNWG05LM ist ein anderes Gerät mit einem anderen Hauptchip, dort passt nichts davon.
+
+Der Ablauf in Kurzform: öffnen, Initial-Version per SWD schreiben, zusammenbauen, den Rest im Browser. Danach muss das Gateway nicht mehr geöffnet werden. Ein Rückweg zur ursprünglichen Firmware ist nicht vorgesehen.
+
+## 1. Sicherheit
+
+- Bitte nie an 230 V, solange das Gehäuse offen ist. Gateway aus der Steckdose ziehen, einige Minuten warten, dann öffnen. Die offene Platine bekommt Strom **nur vom externen 3,3-V-Netzteil** an der Stiftleiste, mindestens 500 mA. Nie 5 V. Den 3,3-V-Ausgang des ST-Link nicht zur Versorgung benutzen, er ist dafür zu schwach. Erst wieder in die Steckdose, wenn das Gehäuse geschlossen ist und keine Drähte mehr herausragen.
+- Das eingebaute Netzteil sitzt getrennt im Sockel, bei offenem Deckel sind dort keine 230 V zu berühren. Wenn man also weiß was man tut, kann man auch einfach nur den oberen Deckel abnehmen, die 4 Kabel anlöten und das interne Netzteil verwenden. Aber niemals die untere Platine mit dem Netzteil berühren - Lebensgefahr!
+- **Hinweis:** Die Sicherungen enthalten dein **WLAN-Passwort und den Token** des Gateways. Nicht weitergeben, auch nicht in einem Issue.
+
+## 2. Was du brauchst
+
+- ST-Link V2 (ein günstiger Nachbau reicht) und Kabel
+- Optional: 3,3-V-Netzteil mit mindestens 500 mA
+- Multimeter
+- Windows-PC mit [Python 3](https://www.python.org/downloads/) und [OpenOCD 0.12](https://openocd.org) unter `C:\openocd`. Liegt OpenOCD woanders oder benutzt du Linux, gib den Pfad mit der Umgebungsvariablen `OPENOCD` an
+- aus dem neuesten Release `swd-werkzeuge.zip` (Skripte und Initial-Version) und `dgw-<Version>.bin` (die Firmware). Wer sie selbst bauen will, findet die Schritte in der [README](../README.md#bauen-linux-oder-wsl)
+
+## 3. Anschließen
+
+Neben dem WLAN-Modul MHCW02P liegt eine Leiste mit 2×5 Kontakten. Ungerade Nummern liegen in der einen Reihe, gerade in der anderen. Pin 1 ist rechteckig.
+
+| Pin | Signal | Verbinden mit | Pin | Signal | Verbinden mit |
+|---|---|---|---|---|---|
+| **1** | SWDIO | ST-Link SWDIO | **2** | 3,3 V | bleibt frei (oder: Netzteil + ) |
+| **3** | SWCLK | ST-Link SWCLK | **4** | RX (Konsole) | bleibt frei |
+| **5** | | bleibt frei | **6** | GND | ST-Link GND (oder: und Netzteil − ) |
+| **7** | | bleibt frei | **8** | TX (Konsole) | bleibt frei |
+| **9** | | bleibt frei | **10** | Reset | loses Kabel, für einen Reset kurz an GND halten |
+
+Miss vor dem Einschalten nach: Pin 6 muss Durchgang zur Masse der Platine haben, etwa zum Halter des Schalters. Zwischen Pin 2 und Pin 6 darf kein Kurzschluss sein. Passt das nicht, zählst du vom falschen Ende.
+Miss vor dem Einstecken nach: Pin 6 darf keinen Durchgang zu einem Pin des 230V Stecker haben -> Sonst externe 3,3V Netzteil verwenden.
+
+## 4. Sicherung für den Notfall
+
+Lege die Dateien aus `swd-werkzeuge.zip` in einen Ordner und öffne dort eine Eingabeaufforderung. Dann Netzteil einschalten und:
+
+```
+py swd_sichern.py
+```
+
+Das schreibt nichts auf das Gateway und legt `gateway-sicherung.bin` an. Darin steht auch der Bootloader. Geht er beim Flashen kaputt, holt ihn nur diese Datei zurück. Bewahre sie an einem zweiten Ort auf, sie enthält WLAN-Passwort und Token.
+
+Findet das Skript das Gateway nicht, hilft ein Reset wie im nächsten Abschnitt.
+
+## 5. Initial-Version flashen
+
+Die Initial-Version richtet nur das WLAN ein und nimmt Updates an. Die normale Firmware kommt danach im Browser dazu.
+
+1. `py swd_flashen.py` starten und kurz das Reset-Kabel an GND halten, damit das Gateway neu bootet. Findet das Skript nichts, tausche die Reihenfolge: erst Reset, dann sofort das Skript. Es kommt auf das richtige Timing an.
+
+   Dann auf `FERTIG` warten! Das kann durchaus ein paar Minuten dauern und sieht so aus, als sei das System eingefroren. Trenne nie den Strom. Du kannst das Skript mit [Strg] + [C] abbrechen (das dauert wieder ein bisschen) und neu starten.
+
+   **Ausnahme:** Erscheint der Hinweis auf den Block mit dem Bootloader, trenne Strom und ST-Link auf keinen Fall und brich auch nicht mehr ab!
+2. ST-Link abziehen, Netzteil kurz trennen und wieder anschließen.
+3. Der Ring leuchtet kurz blau und dann schwach grün: Das Gateway ist mit dem WLAN verbunden, das es schon kennt. Im Router heißt es `DGNWG02LM-XXXX`, mit den letzten vier Zeichen der MAC-Adresse.
+4. Kennt es dein WLAN nicht, öffnet es nach etwa 3 Minuten ein eigenes, siehe [WLAN einrichten](#7-wlan-einrichten).
+5. Im Browser `http://<IP des Gateways>/` öffnen, `dgw-<Version>.bin` wählen, "Einspielen".
+6. Läuft die normale Firmware, Netzteil abschalten, alle Kabel entfernen, Gehäuse schließen. Erst dann zurück in die Steckdose.
+
+**Meldet das Skript einen anderen Bootloader:** Dein Gateway hat einen anderen Stand als das erprobte. Die Skripte lassen den Bootloader unverändert. Ob diese Firmware damit startet, hat aber noch niemand ausprobiert. Mit einer Sicherung kannst du es mit dem Zusatz `--anderer-bootloader` versuchen.
+
+**Meldet das Skript, dass Block 0 nicht in Ordnung ist:** Strom anlassen und `py swd_umschalten.py reparieren sector0-vor-flashen.bin` ausführen. Fehlt diese Datei, geht es auch mit `gateway-sicherung.bin`.
+
+## 6. Erster Start
+
+| Ring | Bedeutung |
+|---|---|
+| schwach blau | startet, verbindet sich mit dem WLAN |
+| aus | verbunden, normaler Betrieb |
+| schwach grün | verbunden (nur Initial-Version) |
+| gelb blinkend | WLAN-Einrichtung offen, oder ein Update läuft |
+| rot blinkend | WLAN-Verbindung oder Update fehlgeschlagen |
+| orange | Taste 10 Sekunden gehalten, WLAN-Daten werden gelöscht |
+| weiß blinkend, dann grün | Taste beim Einschalten gehalten, siehe [Rückfall](#rückfall-und-andere-bank) |
+
+1. Unter **Einstellungen** zuerst ein **Web-Passwort** mit mindestens 8 Zeichen setzen. Der Benutzername ist bei der Anmeldung egal.
+2. Unter **Licht & Ton** Farben und einen Ton ausprobieren.
+3. Bei Bedarf den **Namen im Netzwerk** ändern.
+
+## 7. WLAN einrichten
+
+Das Gateway öffnet das WLAN `DGNWG02LM-xxxx`, wenn es keine WLAN-Daten hat oder dein WLAN 15 Minuten fehlt. Von Hand geht es mit der Taste: 10 Sekunden halten, bis der Ring orange wird. **Das löscht die WLAN-Daten und das Web-Passwort.**
+
+1. Mit dem Handy in dieses WLAN gehen. Das Passwort ist dein Web-Passwort (ab 8 Zeichen), sonst `gateway2setup`.
+2. Die Einrichtung erscheint von selbst, sonst `http://192.168.10.1/` öffnen.
+3. WLAN wählen, Passwort eingeben, "Verbinden". Das Gateway startet neu.
+
+`gateway2setup` steht in dieser Anleitung und ist damit bekannt. Lass das Gateway nicht länger als nötig in diesem Zustand.
+
+## 8. Home Assistant
+
+### Direkt (empfohlen)
+
+1. Weboberfläche, **Einstellungen > Home Assistant**, "Direkt verbinden".
+2. In Home Assistant erscheint das Gateway unter **Einstellungen > Geräte & Dienste** als ESPHome-Gerät. Hinzufügen und bestätigen, ein Schlüssel ist nicht nötig. Erscheint es nicht: **Integration hinzufügen > ESPHome**, IP-Adresse und Port `6053`.
+3. Home Assistant vergibt danach von selbst einen Schlüssel, ab dann ist die Verbindung verschlüsselt.
+
+Es gibt Licht, Lautsprecher, Ton, Sirene, Helligkeit, Taster und Neustart. Zuerst deaktiviert sind WLAN-Signal, Laufzeit, WLAN-Abbrüche, letzter Neustart, Zigbee-Firmware, Zigbee-Netz und Zigbee-Kanal. Sie lassen sich dort einzeln einschalten.
+
+```yaml
+# Ansage
+action: tts.speak
+target:
+  entity_id: tts.dein_tts_dienst
+data:
+  media_player_entity_id: media_player.xiaomi_gateway_2_lautsprecher
+  message: Die Waschmaschine ist fertig.
+```
+
+```yaml
+# Alarmton, a1b2c3 = Geräte-ID aus der Übersicht. Alle drei Angaben sind nötig
+action: esphome.dgw_a1b2c3_ton_abspielen
+data:
+  ton: Feuer
+  dauer: 60          # Sekunden, 0 = wie üblich für diesen Ton
+  lautstaerke: 80    # -1 = wie eingestellt
+```
+
+Für die Sprachausgabe lädt das Gateway den Ton von Home Assistant. Unter **Einstellungen > System > Netzwerk** muss dafür die interne URL stimmen. `https://` geht auch mit eigenem Zertifikat. Das TLS-Profil darf nicht nur TLS 1.3 erlauben ("Modern v6"), das kann das Gateway nicht.
+
+### Über MQTT
+
+**Einstellungen > Home Assistant**, MQTT wählen, Server, Port, Benutzer und Passwort eintragen. Das Gerät erscheint über MQTT Discovery. Sprachausgabe gibt es hier nicht, und die Verbindung ist nicht verschlüsselt.
+
+```yaml
+action: siren.turn_on
+target:
+  entity_id: siren.xiaomi_gateway_2_sirene
+data:
+  tone: fire
+  duration: 60
+  volume_level: 0.8
+```
+
+Die Entitäts-IDs können bei dir anders heißen.
+
+### Taster
+
+Unter **Einstellungen > Taster** legst du fest, was das Gateway selbst macht, auch wenn Home Assistant nicht läuft:
+
+- Ein Druck beendet einen laufenden Alarmton. Das ist von Anfang an eingeschaltet. Diesen Druck meldet das Gateway nicht.
+- Ein kurzer Druck schaltet das Licht. Das ist zuerst ausgeschaltet.
+
+### Helligkeit in Lux
+
+Der Sensor liefert einen Rohwert von 0 bis 4800. Für echte Lux miss bei hellem Raum und ausgeschaltetem Ring direkt am Gateway und trag den Wert unter **Einstellungen > Helligkeit in Lux** ein. Ein Luxmeter ist genauer als eine Handy-App. Das Gateway rechnet danach alle Werte um, auch die Grenze für den Nachtmodus.
+
+In 0.8.x steht darunter eine **Messreihe für den Lichtsensor**. Sie speichert Rohwerte zusammen mit den Werten eines Luxmeters in einer Datei. Daraus soll die Kennlinie des Sensors für die nächsten Fassungen entstehen.
+
+## 9. Zigbee-Chip
+
+Der JN5169 wird mit dem Lumi Router zum Zigbee-Router für Zigbee2MQTT oder ZHA. **Das lässt sich nicht rückgängig machen.** Geräte, die am Gateway angelernt waren, sind danach nicht mehr verbunden.
+
+1. Router-Firmware bauen, siehe [zigbee/README.md](../zigbee/README.md).
+2. Weboberfläche, **Zigbee > Zigbee-Chip flashen**, Datei wählen. Nur beim allerersten Flashen "Zigbee-Netz löschen (EEPROM)" anhaken, später weglassen.
+3. "Flashen" dauert 1 bis 3 Minuten.
+4. In Zigbee2MQTT oder ZHA das Anlernen einschalten, dann in der Weboberfläche "Kopplung starten".
+
+## 10. Updates
+
+Weboberfläche, **System > Firmware-Update**, neue `dgw-<Version>.bin` wählen, "Installieren". Das Gateway prüft die Datei, schreibt sie in die Bank, die gerade nicht läuft, rechnet alles nach und startet erst dann neu.
+
+Auf dem Gateway läuft noch eine Fassung vor 0.8? Dann lies zuerst "Frühere Versionen" in der [README](../README.md#frühere-versionen).
+
+Aus Home Assistant geht es auch: die Datei als `dgw.bin` in `config/www` legen und unter **System** die Adresse eintragen, zum Beispiel `https://homeassistant.local:8123/local/dgw.bin`. Dateien dort sind im Netz ohne Anmeldung abrufbar. Hänge Home Assistant also nicht ungeschützt ins Internet, sonst verteilst du die Firmware mit.
+
+Die Router-Firmware für den Zigbee-Chip geht genauso, mit einer eigenen Adresse, zum Beispiel `https://homeassistant.local:8123/local/zigbee.bin`. Die Datei muss Version 26.10.0.2 oder neuer sein. Das Schreiben dauert ein bis zwei Minuten, so lange ist der Router aus. Sein Netz behält er. Scheitert es fünfmal, bleibt der Chip leer, dann die Datei unter **Zigbee > Zigbee-Chip flashen** noch einmal einspielen.
+
+### Einstellungen sichern
+
+**System > Einstellungen sichern** speichert alle Einstellungen der Weboberfläche in einer Datei, "Zurückspielen" liest sie wieder ein. Passwörter, WLAN-Daten, der Schlüssel von Home Assistant und eigene Töne sind nicht darin.
+
+**System > Werkseinstellungen** setzt alles zurück, auf Wunsch auch eigene Töne und das WLAN. Die Firmware beider Chips und das Zigbee-Netz bleiben.
+
+### Rückfall und andere Bank
+
+Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
+
+- Kommt eine neue Firmware nicht innerhalb von 10 Minuten ins WLAN, startet wieder die vorige. Danach steht unter `http://<IP des Gateways>/log`, was die andere zuletzt gemeldet hat. Den Strom dafür nicht trennen.
+- Von Hand: **System > Andere Bank starten**. Oder die Taste beim Einstecken halten, bis der Ring grün wird, dann loslassen.
+- Startet gar nichts mehr: per SWD `py swd_umschalten.py status`, danach `py swd_umschalten.py umschalten <Version>` mit der Version, die dort angezeigt wird.
+
+## 11. Grenzen
+
+- Die Helligkeit ist ohne Abgleich ein Rohwert, kein Wert in Lux.
+- Weboberfläche und MQTT sind nicht verschlüsselt, Updates prüft das Gateway noch nicht auf eine Signatur. Setze ein Web-Passwort.
+- Der Zigbee-Chip kann nur Router, nicht Koordinator.
+- Ein Mikrofon ist nicht eingebaut.
+
+## 12. Fehlersuche
+
+| Problem | Lösung |
+|---|---|
+| Gateway nicht zu finden | bei laufendem Strom ST-Link anschließen, `py swd_diagnose.py` starten. Das zeigt IP- und MAC-Adresse. Für eine selbst gebaute Firmware braucht das Skript einen Eintrag, siehe [README](../README.md#werkzeuge) |
+| Ring blinkt rot | WLAN-Daten passen nicht, [WLAN einrichten](#7-wlan-einrichten) |
+| Web-Passwort vergessen | Taste 10 Sekunden halten, danach WLAN neu einrichten |
+| "Das Gateway kennt diese Adresse nicht" | IP-Adresse statt des Namens benutzen oder ein Web-Passwort setzen |
+| Home Assistant fragt nach einem Schlüssel | Dialog schließen, ESPHome von Hand mit IP-Adresse und Port 6053 hinzufügen. Ist der Schlüssel verloren: **Einstellungen > Schlüssel löschen** |
+| Keine Sprachausgabe | interne URL und TLS-Profil in Home Assistant prüfen, siehe [Home Assistant](#8-home-assistant) |
+| Zigbee-Zustand "meldet sein Netz aber nicht" | Router-Firmware ist älter als 26.10.0.1, neu bauen und flashen |
+| Zigbee-Firmware "neuer ist ..." | Router-Firmware neu bauen und flashen, ohne "Zigbee-Netz löschen". Das ist nicht dringend, solange der Router läuft |
+| ST-Link findet den Chip nicht | Reset-Kabel kurz an GND halten und das Skript gleich noch einmal starten, siehe [Abschnitt 5](#5-initial-version-flashen). GND an beiden Geräten? SWDIO und SWCLK vertauscht? 3,3 V an Pin 2 gemessen? |
+

@@ -1,0 +1,20 @@
+/* Anmeldung der Entitaeten ueber MQTT. Gibt jede Nachricht als Zeile "Thema<TAB>Inhalt" aus, test_mqtt.py prueft sie. */
+#include "../../app/src/mqtt.c"
+#include "led_fx.h"
+#include "tones_list.h"
+struct dgw_cfg cfg = { .mqtt_host = "192.168.1.10", .mqtt_port = 1883, .mqtt_user = "gateway", .volume = 60 };
+struct led_state led_state = { 1, 200, 255, 122, 0, 1 }; volatile int lux_value = 214;
+unsigned long host_ms(void) { return 0; } void os_thread_sleep(unsigned long t) {} int os_thread_create(os_thread_t *t, const char *n, void (*f)(os_thread_arg_t), void *a, os_thread_stack_t *s, int p) { return 0; }
+int net_send(int fd, const void *b, int n, int ms) { return n; }
+const char *jn_version_text(void) { return "26.10.0.1, neuer ist 26.10.0.2"; } static int net = 1; int jn_joined(int *c) { *c = net > 0 ? 15 : 0; return net; } unsigned jn_changes(void) { return 7; }
+struct own_tone own_tones[SND_SLOTS] = { { .samples = 1000, .name = "T\303\274rgong" } }; int snd_find(const char *n) { return -1; } void pm_reboot_soc(void) {}
+int siren_active(void) { return 0; } const char *start_reason(void) { return "Strom eingeschaltet"; } static const char *zb = "26.10.0.1"; const char *update_url(int w) { return w ? cfg.upd_zb : cfg.upd_url; } const char *update_installed(int w) { return w ? zb : DGW_VERSION; } const char *update_latest(int w) { return w ? "26.10.0.2" : "0.9.9"; } int update_percent(int w) { return w ? 40 : -1; }
+uint32_t uptime_s(void) { return 4000000000u; } unsigned wlan_losses(void) { return 2; } int wlan_rssi(void) { return -61; }
+int MQTTSerialize_publish(unsigned char *b, int size, int dup, int qos, int retain, unsigned short id, MQTTString t, unsigned char *p, int len) {
+	printf("%s\t%.*s\n", t.cstring, len, p); return (int)strlen(t.cstring) + len + 8 > size ? 0 : len; }
+int main(void) {
+	strcpy(dev_id, "a1b2c3"); strcpy(dev_ip, "192.168.1.50"); connected = 1; sock = 3;
+	publish_discovery(); publish_diag(); mqtt_publish_state();
+	strcpy(cfg.upd_url, "http://192.168.1.10/dgw.bin"); strcpy(cfg.upd_zb, "http://192.168.1.10/zigbee.bin"); mqtt_tones_changed(); mqtt_publish_state();
+	zb = ""; strcpy(dev_id, "leer"); mqtt_publish_state(); net = 0; publish_diag(); strcpy(dev_id, "still"); net = -1; publish_diag(); strcpy(dev_id, "a1b2c3");
+	printf("---\t\n"); mqtt_forget(); return 0; }

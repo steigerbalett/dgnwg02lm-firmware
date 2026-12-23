@@ -1,0 +1,4 @@
+# Bibliotheken fuer die Tests: Home Assistant, Emulator, Signatur
+aioesphomeapi
+cryptography
+unicorn

@@ -1,0 +1,16 @@
+__pycache__/
+# Firmware-Dateien: enthalten Teile fremder SDKs
+*.bin
+*.axf
+*.map
+# Sicherungen des eigenen Gateways: enthalten WLAN-Passwort und Token
+gateway-sicherung*
+gateway-flash*
+sector0-*
+diagnose.txt
+swd-tmp*
+mw320/out/
+fremd/
+paket/
+# privater Schluessel zum Signieren
+*.pem

@@ -1,0 +1,693 @@
+#!/usr/bin/env python3
+"""Die ganze Firmware im Emulator (emu.py): Einrichtung wie mit einem Handy,
+Weboberflaeche, Home Assistant, Ton, Update und Rueckfall.
+
+Aufruf: test_firmware.py <out> <Teil>     (root, unicorn, aioesphomeapi, vorher make EMU=1 und make EMU=1 INITIAL=1)
+Teile: einrichten (zuerst, die anderen nehmen dessen Einstellungen), ha, zigbee, zigbee_ha, update, rueckfall, wlan, initial, gross, gross_b, dauer.
+Mit verschiedenen DGW_NR=0..9 gleichzeitig. DGW_ALIGN=1 prueft auch die Ausrichtung im Speicher (langsamer).
+DGW_RUNDEN=40 macht den Teil dauer laenger."""
+import asyncio, base64, datetime, hashlib, json, multiprocessing, os, queue, re, select, socket, struct, sys, tempfile, threading, time, urllib.request, zoneinfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import emu
+import hilfe as T
+
+T.IP = emu.PC
+OUT, PART = sys.argv[1], sys.argv[2]
+NET, KEY = 'Büro "3" \\ Süd', 'geh"eim\\ß%&+1'
+expect, FAILS = T.expect, T.FAILS
+
+
+def device(flash, img, out, cmd, pcm, first):
+    test = multiprocessing.parent_process()
+
+    def show(e):
+        if e[0] == "stand" and not test.is_alive():
+            os._exit(1)
+        out.put((time.time(),) + e)
+    w = emu.World(bytearray(flash), img, show, cmd, {NET: KEY}, pcm)
+    for k, v in first:
+        cmd.put((k, v))
+    w.run()
+
+
+class Dev:
+    def __init__(self, image="dgw-emu", other=None, psm=None, first=(), big=False):
+        self.img = emu.images(OUT)
+        self.bin = {os.path.basename(a)[:-4]: b for b, a in self.img.items()}
+        flash = emu.new_flash(self.bin[image], other, big)
+        if psm is not None:
+            flash[emu.PSM:emu.PSM + len(psm)] = psm
+        self.out, self.cmd, self.lines = multiprocessing.Queue(), multiprocessing.Queue(), []
+        self.pcm = tempfile.mktemp()
+        self.p = multiprocessing.Process(target=device, args=(flash, self.img, self.out, self.cmd, self.pcm, first), daemon=True)
+        self.p.start()
+        threading.Thread(target=self.reader, daemon=True).start()
+
+    def reader(self):
+        while True:
+            e = self.out.get()
+            self.lines.append(e)
+            if os.environ.get("DGW_LOG") and e[1] not in ("pwm", "flash", "zigbee-flash"):
+                print(f"      {e[0] - T0:7.2f} {e[1]}: {str(e[2])[:900]}", flush=True)
+
+    def mark(self):
+        return len(self.lines)
+
+    def find(self, kind, text="", since=0):
+        return next((e for e in self.lines[since:] if e[1] == kind and text in str(e[2])), None)
+
+    def crashes(self):
+        return [e[2] for e in self.lines if e[1] == "absturz"]
+
+    async def until(self, kind, text="", sec=20, since=0):
+        end, n = time.time() + sec, len(self.crashes())
+        while time.time() < end:
+            e = self.find(kind, text, since)
+            if e:
+                return e
+            if len(self.crashes()) > n:
+                return None
+            await asyncio.sleep(0.05)
+        return None
+
+    def do(self, k, v=None):
+        self.cmd.put((k, v))
+
+    async def flash(self, which="flash"):
+        n = self.mark()
+        self.do(which)
+        return (await self.until(which, since=n))[2]
+
+
+T0 = time.time()
+
+
+def http(path, post=None, host=emu.GW, card=None, head=(), timeout=40):
+    """(Status, Inhalt)"""
+    s = socket.socket()
+    s.settimeout(timeout)
+    if card:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, card.encode())
+    s.connect((host, 80))
+    h = [("Host", host), ("Connection", "close"), *head] + ([("X-DGW", "1")] if post is not None else [])
+    if post is not None and "Content-Length" not in dict(h):
+        h.append(("Content-Length", len(post)))
+    s.sendall(f"{'GET' if post is None else 'POST'} {path} HTTP/1.1\r\n".encode() + "".join(f"{a}: {b}\r\n" for a, b in h).encode() + b"\r\n" + (post or b""))
+    b = b""
+    try:
+        while c := s.recv(65536):
+            b += c
+    except ConnectionResetError:
+        pass
+    s.close()
+    a, _, d = b.partition(b"\r\n\r\n")
+    return int(a.split()[1]) if a else 0, d
+
+
+async def web(*a, **k):
+    return await asyncio.to_thread(http, *a, **k)
+
+
+def lease(kind, xid, mac, ask=None, server=None):
+    """DHCP-Anfrage eines Handys"""
+    d = struct.pack(">BBBBIHH", 1, 1, 6, 0, xid, 0, 0x8000) + bytes(16) + mac + bytes(10 + 192) + b"\x63\x82\x53\x63" + bytes((53, 1, kind))
+    if ask:
+        d += b"\x32\x04" + socket.inet_aton(ask) + b"\x36\x04" + socket.inet_aton(server)
+    d += b"\x0c\x05Handy\x37\x03\x01\x03\x06\xff"
+    f = emu.World.udp(("0.0.0.0", 68), ("255.255.255.255", 67), d.ljust(300, b"\0"))
+    return b"\xff" * 6 + mac + f[12:]
+
+
+def options(d):
+    o, i = {}, 240
+    while i < len(d) and d[i] != 255:
+        if d[i] == 0:
+            i += 1
+            continue
+        o[d[i]] = d[i + 2:i + 2 + d[i + 1]]
+        i += 2 + d[i + 1]
+    return o
+
+
+async def setup_like_a_phone(d):
+    """Einrichtungs-WLAN: Adresse holen, Seite aufrufen, WLAN eingeben"""
+    expect(await d.until("text", "Einrichtungs-WLAN offen", 15), "Einrichtungs-WLAN geht ohne Zutun auf")
+    e = d.find("wlan_start_network")
+    expect(e and e[2] == b"DGNWG02LM-b2c3|gateway2setup|4", f"Name, Passwort, WPA2: {e and e[2]}")
+    seen = []
+    for i in range(3):
+        mac = bytes((2, 0, 0, 0, 0, 0x10 + i))
+        n = d.mark()
+        d.do("frame", (1, lease(1, 0x1234 + i, mac)))
+        a = await d.until("dhcp-antwort", since=n, sec=5)
+        o = options(a[2])
+        ip = socket.inet_ntoa(a[2][16:20])
+        n = d.mark()
+        d.do("frame", (1, lease(3, 0x1234 + i, mac, ip, "192.168.10.1")))
+        a2 = await d.until("dhcp-antwort", since=n, sec=5)
+        o2 = options(a2[2])
+        seen.append(ip)
+        expect(o[53] == b"\x02" and o2[53] == b"\x05" and a2[2][16:20] == a[2][16:20] and a2[2][28:34] == mac and o2[1] == b"\xff\xff\xff\0" and o2[3] == o2[6] == bytes((192, 168, 10, 1)) and 51 in o2,
+               f"Handy {i + 1} bekommt {ip}, Router und DNS 192.168.10.1")
+    expect(len(set(seen)) == 3, "jedes Handy bekommt eine eigene Adresse")
+    await asyncio.sleep(1.5)
+    u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    u.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, emu.AP.encode())
+    u.settimeout(5)
+    q = b"\x12\x34\x01\0\0\x01\0\0\0\0\0\0\x07example\x03com\0\0\x01\0\x01"
+    u.sendto(q, ("192.168.10.1", 53))
+    a = await asyncio.to_thread(u.recv, 500)
+    expect(a[-4:] == bytes((192, 168, 10, 1)), "jeder Name fuehrt zum Gateway (Captive Portal)")
+    ap = dict(host="192.168.10.1", card=emu.AP)
+    for path in ("/", "/generate_204", "/hotspot-detect.html"):
+        c, b = await web(path, **ap)
+        expect(c == 200 and b"</html>" in b, f"Einrichtungsseite bei {path} ({len(b)} Bytes)")
+    c, b = await web("/sys/scan", **ap)
+    l = json.loads(b)["networks"]
+    expect([x["ssid"] for x in l] == ["Heim", 'Küche "5"', "offen"] and l[0]["rssi"] == -50, f"Liste der WLANs: {l}")
+    c, b = await web("/sys/network", json.dumps({"ssid": NET, "security": 4, "key": "kurz"}).encode(), **ap)
+    expect(c == 400, "zu kurzes Passwort: " + b.decode())
+    n = d.mark()
+    c, b = await web("/sys/network", json.dumps({"ssid": NET, "security": 4, "key": "falsches Passwort"}).encode(), **ap)
+    expect(c == 200 and (await d.until("verbinden", "False", 8, n)) and await d.until("text", "getrennt", 8, n), "falsches Passwort: Verbindung klappt nicht")
+    await asyncio.sleep(0.5)
+    c, b = await web("/", **ap)
+    expect(c == 200, "die Seite geht danach weiter")
+    n = d.mark()
+    c, b = await web("/sys/network", json.dumps({"ssid": NET, "security": 4, "key": KEY}, ensure_ascii=False).encode(), **ap)
+    expect(c == 200, "richtige Daten: " + b.decode())
+    expect(await d.until("verbinden", "True", 8, n), "WLAN-Name und Passwort mit Sonderzeichen kommen richtig an")
+    e = await d.until("dhcp", "suchen", 8, n)
+    expect(e and e[2]["name"] == "DGNWG02LM-B2C3", f"DHCP-Anfrage nennt dem Router den Namen: {e and e[2]['name']}")
+    expect(await d.until("text", "WLAN eingerichtet, Neustart", 10, n), "eingerichtet")
+    return n
+
+
+async def joined(d, since=0, sec=25):
+    e = await d.until("text", "verbunden, IP " + emu.GW, sec, since)
+    if e:
+        await asyncio.sleep(0.3)
+    return e
+
+
+def store(**kv):
+    """Einstellungen fuer den Start: wie von der Einrichtung geschrieben, aber ohne sie"""
+    f = os.path.join(tempfile.gettempdir(), f"dgw-psm-{emu.NR}.bin")
+    return open(f, "rb").read() if os.path.isfile(f) else None
+
+
+async def configured(image="dgw-emu", other=None, first=(), big=False):
+    """Geraet mit eingerichtetem WLAN: die Einstellungen stammen aus einer echten Einrichtung"""
+    f = os.path.join(OUT, "psm-eingerichtet.bin")
+    d = Dev(image, other, open(f, "rb").read(), first, big)
+    return d
+
+
+async def part_einrichten():
+    d = Dev()
+    n = await setup_like_a_phone(d)
+    e = await d.until("start", since=n, sec=20)
+    expect(e, "startet neu")
+    ok = await joined(d, n)
+    expect(ok, f"danach im Heimnetz ({ok and ok[0] - e[0]:.1f} s nach dem Einschalten)")
+    c, b = await web("/status")
+    s = json.loads(b)
+    expect(c == 200 and re.match(r"\d+\.\d+\.\d+", s["version"]), f"Weboberflaeche: {s}")
+    f = await d.flash()
+    open(os.path.join(OUT, "psm-eingerichtet.bin"), "wb").write(f[emu.PSM:emu.PSM + 0x4000])
+    return d
+
+
+async def wait(d, f, sec=20):
+    end = time.time() + sec
+    while time.time() < end and not d.crashes():
+        if f():
+            return True
+        await asyncio.sleep(0.05)
+    return False
+
+
+async def session(d, psk, text):
+    """verbindet sich wie Home Assistant: (Client, {Name: Schluessel}, {Schluessel: Zustand}, Aktionen)"""
+    import aioesphomeapi as E
+    st = {}
+    c = E.APIClient(emu.GW, 6053, None, noise_psk=psk, timezone="Europe/Berlin")
+    await asyncio.wait_for(c.connect(login=True), 30)
+    i = await c.device_info()
+    ents, svcs = await c.list_entities_services()
+    by = {e.object_id: e.key for e in ents}
+    c.subscribe_states(lambda s: st.__setitem__(s.key, s))
+    ok = await wait(d, lambda: by["licht"] in st and by["lautsprecher"] in st)
+    if text or not ok:
+        expect(ok and i.name == "dgw-a1b2c3" and i.mac_address == "04:CF:8C:A1:B2:C3", f"{text}: {i.name} {i.esphome_version}, {len(ents)} Entitaeten")
+    return c, by, st, svcs
+
+
+async def set_key():
+    """der Schluessel, den Home Assistant beim ersten Verbinden vergibt"""
+    import aioesphomeapi as E
+    zero = E.APIClient(emu.GW, 6053, None, noise_psk=E.ZERO_NOISE_PSK)
+    await zero.connect(login=True)
+    key = base64.b64encode(os.urandom(32)).decode()
+    ok = await zero.noise_encryption_set_key(key.encode())
+    await zero.disconnect(force=True)
+    await asyncio.sleep(0.5)
+    return key if ok else None
+
+
+async def part_ha():
+    import aioesphomeapi as E
+    d = await configured()
+    expect(await joined(d), "im Heimnetz")
+
+    c, by, st, svcs = await session(d, None, "unverschluesselt")
+    await c.disconnect()
+    key = await set_key()
+    expect(key, "Home Assistant setzt seinen Schluessel")
+    c, by, st, svcs = await session(d, key, "verschluesselt")
+    L, M = by["licht"], by["lautsprecher"]
+    await asyncio.sleep(1)
+    wall = datetime.datetime.now(zoneinfo.ZoneInfo("Europe/Berlin")).replace(tzinfo=None)
+    got = json.loads((await web("/status"))[1]).get("time", "")
+    expect(got and abs((datetime.datetime.strptime(got, "%Y-%m-%d %H:%M") - wall).total_seconds()) < 90, f"Uhrzeit aus Home Assistant: {got}")
+
+    async def raw(low, high):
+        async def look():
+            return low <= json.loads((await web("/status"))[1])["raw"] <= high
+        t = time.time()
+        while not await look() and time.time() - t < 25:
+            await asyncio.sleep(0.5)
+        return await look(), json.loads((await web("/status"))[1])["raw"]
+    d.cmd.put(("light", 17653))
+    expect(*(lambda r: (r[0], f"Lichtsensor: heller Raum, Rohwert {r[1]}"))(await raw(1280, 1300)))
+    d.cmd.put(("light", 3000))
+    await asyncio.sleep(0.5)
+    j = json.loads((await web("/test/lux", b""))[1])
+    g = j.get("gain", [{}] * 3)
+    expect(j["ok"] and [round(x["avg10"] / 1000) for x in g] == [15, 30, 60] and all(x["n"] > 50 and 0.85 < x["min"] * 10 / x["avg10"] < 0.95 and 1.05 < x["max"] * 10 / x["avg10"] < 1.15 for x in g), f"Lux-Messreihe: {g}")
+    d.cmd.put(("light", 0))
+    expect(*(lambda r: (r[0], f"Lichtsensor: dunkel, Rohwert {r[1]}"))(await raw(0, 0)))
+    c.light_command(L, state=True, brightness=0.5, rgb=(1.0, 0.5, 0.0), color_brightness=0.8)
+    expect(await wait(d, lambda: st[L].state and abs(st[L].brightness - 0.5) < 0.01 and abs(st[L].green - 0.5) < 0.01), "Licht: Farbe und Helligkeit")
+    c.light_command(L, state=True, effect="Regenbogen")
+    expect(await wait(d, lambda: st[L].effect == "Regenbogen"), "Effekt Regenbogen")
+    n = os.path.getsize(d.pcm)
+    await c.execute_service(svcs[0], {"ton": "beep", "dauer": 1, "lautstaerke": 30})
+    expect(await wait(d, lambda: os.path.getsize(d.pcm) - n > 60000), "Aktion: Ton")
+    await asyncio.sleep(1)
+    T.server(8197)
+    T.server(8196, ["rsa:2048"])
+    T.server(8194, ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"])
+    for url in (f"http://{emu.PC}:8197/", f"https://{emu.PC}:8196/", f"https://{emu.PC}:8194/", "http://homeassistant.local:8197/"):
+        n, seen, t = os.path.getsize(d.pcm), [], time.time()
+        c.media_player_command(M, media_url=url, announcement=True)
+
+        def done():
+            seen.append(int(st[M].state))
+            return 2 in seen and seen[-1] == 1
+        ok = await wait(d, done, 60)
+        await asyncio.sleep(0.3)
+        with open(d.pcm, "rb") as f:
+            f.seek(n)
+            b = f.read()
+        s = struct.unpack(f"<{len(b) // 2}h", b[:len(b) & ~1])
+        loud = [i for i, v in enumerate(s) if abs(v) > 300]
+        sec = (loud[-1] - loud[0]) / 44100 if loud else 0
+        up = sum(a < 0 <= b for a, b in zip(s[loud[0]:loud[-1]], s[loud[0] + 1:loud[-1]])) / sec if loud else 0
+        expect(ok and abs(sec - 2) < 0.05 and abs(up - 1000) < 5, f"Ansage {url}: {sec:.2f} s, {up:.0f} Hz ({time.time() - t:.1f} s)")
+    # der Taster beendet den Alarm und schaltet das Licht
+    S, B = by["sirene"], by["taster"]
+
+    async def press():
+        d.do("button", 0)
+        await asyncio.sleep(0.25)
+        d.do("button", 1)
+    c.switch_command(S, True)
+    expect(await wait(d, lambda: st[S].state), "Alarm laeuft")
+    await press()
+    ok = await wait(d, lambda: not st[S].state, 5)
+    await asyncio.sleep(1)
+    expect(ok and B not in st, "ein Druck beendet ihn, Home Assistant sieht nur das")
+    c.light_command(L, state=False)
+    await wait(d, lambda: not st[L].state)
+    await press()
+    expect(await wait(d, lambda: B in st, 5) and st[B].event_type == "single" and not st[L].state, "der naechste ist ein normaler Druck")
+    x, _ = await web("/config", b"btn_light=1")
+    await press()
+    expect(x == 200 and await wait(d, lambda: st[L].state, 5), "auf Wunsch schaltet er das Licht")
+    # Verbindungen, die einfach weg sind, und falsche Schluessel
+    for i in range(3):
+        bad = E.APIClient(emu.GW, 6053, None, noise_psk=base64.b64encode(os.urandom(32)).decode())
+        try:
+            await bad.connect(login=True)
+            expect(False, "falscher Schluessel angenommen")
+        except E.APIConnectionError:
+            pass
+        await bad.disconnect(force=True)
+    await c.disconnect(force=True)
+    c, by, st, svcs = await session(d, key, "wieder verbunden")
+    n = d.mark()
+    c.button_command(by["neustart"])
+    expect(await d.until("start", since=n, sec=15) and await joined(d, n), "Neustart-Knopf, danach wieder im Heimnetz")
+    await c.disconnect(force=True)
+    c, by, st, svcs = await session(d, key, "der Schluessel gilt auch nach dem Neustart")
+    await c.disconnect()
+    return d
+
+
+async def part_zigbee():
+    d = await configured()
+    expect(await joined(d), "im Heimnetz")
+    expect([e[2] for e in d.lines if e[1] == "zigbee"] == ["Neustart"], "startet den Zigbee-Chip einmal")
+    ha, by, st, _ = await session(d, await set_key(), "")
+    seen, z = [], by["zigbee_firmware"]
+    ha.subscribe_states(lambda s: seen.append(s.state) if s.key == z and seen[-1:] != [s.state] else None)
+    expect(await wait(d, lambda: seen[-1:] == ["26.10.0.2 (aktuell)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
+    c, b = await web("/jn5169/net")
+    expect(c == 200 and json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.2 (aktuell)"}, "Zustand des Zigbee-Netzes, Version: " + b.decode())
+    c, b = await web("/jn5169/info", b"")
+    expect(c == 200 and b"0x1000b686" in b and b"00158d0001020304" in b, "Zigbee-Chip im Programmiermodus: " + b.decode())
+    body = os.urandom(12000) + b"\xff" * 600 + os.urandom(1000)
+    t = time.time()
+    n = os.path.getsize(d.pcm)
+    c, b = await web("/test/siren?tone=alarm&sec=5", b"")
+    expect(c == 200, "Sirene an: " + b.decode())
+    c, b = await web("/jn5169", b"\x0f\x03\x00\x0b" + body, timeout=90)
+    await asyncio.sleep(max(0, t + 6 - time.time()))
+    expect(c == 200 and b"geschrieben" in b and b"Router laeuft" in b, f"Zigbee-Firmware geschrieben, waehrend ein Ton spielt ({time.time() - t:.1f} s): " + b.decode())
+    sec = (os.path.getsize(d.pcm) - n) / 2 / 44100
+    expect(4.9 < sec < 6, f"der Ton lief dabei {sec:.2f} s durch")
+    f = await d.flash("zigbee-flash")
+    expect(bytes(f[:len(body)]) == body and set(f[len(body):]) == {255}, "Inhalt im Zigbee-Chip stimmt")
+    expect(not d.find("zigbee", "gestoert"), "keine gestoerte Anfrage")
+    expect(await wait(d, lambda: seen[-2:] == ["nicht erkannt", "26.10.0.2 (aktuell)"], 30), f"der Sensor folgt dem Flashen: {seen}")
+    await ha.disconnect(force=True)
+    c, b = await web("/jn5169/net")
+    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.2 (aktuell)"}, "Router laeuft wieder")
+    c, b = await web("/status")
+    expect(c == 200, "Weboberflaeche geht")
+    return d
+
+
+async def part_zigbee_ha():
+    """Firmware des Zigbee-Chips aus Home Assistant, ueber https"""
+    import aioesphomeapi as E
+    d = await configured()
+    expect(await joined(d), "im Heimnetz")
+    T.server(8196, ["rsa:2048"])
+    fw = b"\x0f\x03\x00\x0b" + os.urandom(9000) + b"lumi.gw_router.v1" + os.urandom(3000) + b"Version: 26.10.0.9\0" + os.urandom(8000)
+    T.ZIGBEE.update(data=fw, cuts=[])
+    c, b = await web("/config", f"upd_zb=https%3A%2F%2F{emu.PC}%3A8196%2Fzigbee.bin".encode())
+    expect(c == 200, "Adresse gespeichert: " + b.decode())
+    PSK = [await set_key()]
+    ha, by, st, _ = await session(d, PSK[0], "")
+    z, k = by["zigbee_firmware"], by["zigbee_update"]
+    expect(await wait(d, lambda: k in st and st[k].latest_version == "26.10.0.9" and st[k].current_version == "26.10.0.2", 40), f"Home Assistant zeigt das Update: {st[k].current_version} -> {st[k].latest_version}")
+    expect(st[by["zigbee_netz"]].state is True and st[by["zigbee_kanal"]].state == 15, "Sensoren: verbunden, Kanal 15")
+    T.ZIGBEE["cuts"] = [15000]
+    seen, t = [], time.time()
+    ha.subscribe_states(lambda s: seen.append(s.progress) if s.key == k and s.in_progress else None)
+    ha.update_command(k, E.UpdateCommand.INSTALL)
+    expect(await wait(d, lambda: st[k].in_progress), "Installation beginnt")
+    ok = await wait(d, lambda: d.find("text", "Verbindung unterbrochen"), 40)
+    expect(ok, f"Verbindung reisst nach dem Loeschen ab ({time.time() - t:.1f} s)")
+    # in der Pause vor dem zweiten Versuch: alle anderen Wege zum Chip sind frei, der Neustart wartet
+    c, b = await web("/jn5169/net")
+    expect(c == 200 and json.loads(b)["net"] == "none", "der leere Chip antwortet nicht: " + b.decode())
+    c, b = await web("/reboot", b"")
+    n = d.mark()
+    e = await d.until("text", "geschrieben", 60, n)
+    expect(e and not d.find("start", since=n), f"zweiter Versuch gelingt von selbst, der gewuenschte Neustart wartet darauf ({time.time() - t:.1f} s, Fortschritt bis {max(seen):.0f} %)")
+    f = await d.flash("zigbee-flash")
+    expect(bytes(f[:len(fw) - 4]) == fw[4:] and not d.find("zigbee", "gestoert"), "Inhalt im Zigbee-Chip stimmt")
+    expect(await d.until("start", since=n, sec=20) and await joined(d, n), "danach startet das Gateway neu")
+    await ha.disconnect(force=True)
+    c, b = await web("/jn5169/net")
+    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.9"}, "Router laeuft: " + b.decode())
+    zero = E.APIClient(emu.GW, 6053, None, noise_psk=PSK[0])
+    await zero.connect(login=True)
+    zero.subscribe_states(lambda s: st.__setitem__(s.key, s))
+    st.clear()
+    expect(await wait(d, lambda: k in st and z in st and st[k].current_version == st[k].latest_version == st[z].state == "26.10.0.9", 30), f"Home Assistant sieht die neue Version: {st[k].current_version}")
+    # die naechste, diesmal ohne Neustart dazwischen
+    T.ZIGBEE["data"] = fw.replace(b"26.10.0.9", b"26.10.1.0")
+    await web("/update/check?what=zigbee", b"")
+    expect(await wait(d, lambda: st[k].latest_version == "26.10.1.0", 20), "naechste Version gefunden")
+    n, t = d.mark(), time.time()
+    zero.update_command(k, E.UpdateCommand.INSTALL)
+    expect(await wait(d, lambda: st[k].current_version == "26.10.1.0" and st[z].state == "26.10.1.0" and st[by["zigbee_netz"]].state is True, 60) and not d.find("start", since=n), f"  und installiert, das Gateway laeuft weiter ({time.time() - t:.1f} s)")
+    await zero.disconnect(force=True)
+    return d
+
+
+async def part_update():
+    d = await configured()
+    expect(await joined(d), "im Heimnetz, Bank B")
+    fw = d.bin["dgw-emu"]
+    c, b = await web("/ota", fw[:-1] + b"x", timeout=90)
+    expect(c == 400 and not d.find("neustart"), "beschaedigte Datei abgelehnt: " + b.decode())
+    n, t = d.mark(), time.time()
+    c, b = await web("/ota", fw, timeout=90)
+    expect(c == 200, f"Update angenommen ({time.time() - t:.1f} s): " + b.decode())
+    e = await d.until("start", since=n, sec=20)
+    expect(e and e[2]["bank"] == "A", f"startet aus der anderen Bank: {e and e[2]}")
+    expect(await joined(d, n), "neue Firmware ist im Heimnetz")
+    f = await d.flash()
+    expect(bytes(f[emu.A_START:emu.A_START + len(fw)]) == fw, "Bank A ist gleich der Datei")
+    c, b = await web("/status")
+    expect(json.loads(b).get("confirmed") in (0, None), f"noch nicht bestaetigt: {b.decode()[:300]}")
+    d.do("fast", True)
+    expect(await d.until("text", "bestaetigt", 60, n), "nach einer Minute mit WLAN bestaetigt")
+    d.do("fast", False)
+    n = d.mark()
+    c, b = await web("/rollback", b"", timeout=60)
+    e = await d.until("start", since=n, sec=20)
+    expect(c == 200 and e and e[2]["bank"] == "B", "Bankwechsel ueber die Weboberflaeche: " + b.decode())
+    expect(await joined(d, n), "wieder im Heimnetz")
+    return d
+
+
+async def large(d, bank, start):
+    """700 KB einspielen und daraus starten. Hinten steht Zufall, damit die Datei den ganzen Platz braucht."""
+    fw = d.bin["dgw-emu"]
+    big = fw + os.urandom(700000 - len(fw))
+    n, t = d.mark(), time.time()
+    c, b = await web("/ota", big, timeout=100)
+    expect(c == 200, f"700 KB fuer Bank {bank} angenommen ({time.time() - t:.1f} s): " + b.decode())
+    e = await d.until("start", since=n, sec=20)
+    expect(e and e[2]["bank"] == bank, f"startet daraus: {e and e[2]}")
+    expect(await joined(d, n), "im Heimnetz, die WLAN-Firmware wurde gefunden")
+    f = await d.flash()
+    expect(emu.bank_size(f) == 0x100000 and f[start:start + len(big)] == big, "Baenke gross, Inhalt gleich der Datei")
+    return f
+
+
+async def part_gross_b():
+    """dasselbe, wenn die Baenke schon gross sind: in Bank B, ohne die laufende Bank A anzufassen"""
+    d = await configured(big=True)
+    expect(await joined(d), "im Heimnetz, Bank A")
+    old = (await d.flash())[emu.A_START:0x10A000]
+    f = await large(d, "B", emu.B_START)
+    expect(f[emu.A_START:0x10A000] == old, "Bank A unveraendert, sie bleibt der Rueckfall")
+    return d
+
+
+async def part_gross():
+    """Firmware ueber 600 KB: Die laufende vergroessert dafuer zuerst die Baenke (app/src/layout.c)"""
+    d = await configured()
+    expect(await joined(d), "im Heimnetz, Bank B")
+    pcm = bytes(i * 7 & 255 for i in range(20000))
+    for name in ("Erster", "Zweiter"):
+        c, b = await web("/tone?name=" + name, pcm)
+        expect(c == 200, f"eigener Ton {name}: " + b.decode())
+    f = await d.flash()
+    expect(emu.bank_size(f) == emu.BANK and f[0x200000:0x200004] == b"DGW1", "Baenke noch klein, der erste Ton liegt im ersten Platz")
+    f = await large(d, "A", emu.A_START)
+    expect(all(x == 255 for x in f[0x10A000:0x16A000]), "Partition wififw nicht angefasst")
+    c, b = await web("/tones")
+    own = json.loads(b)
+    expect(own["slots"] == 7 and sorted(t["name"] for t in own["own"]) == ["Erster", "Zweiter"], f"beide Toene sind noch da: {own['own']}")
+    expect(sum(f[a + 0x1000:a + 0x1000 + len(pcm)] == pcm for a in range(0x3C0000, 0x1000000, 0x1C0000)) == 2, "  mit richtigem Inhalt")
+    c, b = await web("/ota", b"MRVL", head=[("Content-Length", 0x100001)], timeout=20)
+    expect(c == 400 and b"max 1048576" in b, "zu grosse Datei abgelehnt: " + b.decode())
+    return d
+
+
+async def part_rueckfall():
+    # eine Firmware, die nie ins WLAN kommt: nach 10 Minuten zurueck
+    d = await configured()
+    expect(await joined(d), "im Heimnetz, Bank B")
+    n = d.mark()
+    c, b = await web("/ota", d.bin["dgw-emu"], timeout=90)
+    d.do("wlans", {})
+    e = await d.until("start", since=n, sec=20)
+    expect(c == 200 and e and e[2]["bank"] == "A", "Update in Bank A, das WLAN ist weg")
+    d.do("fast", True)
+    n = d.mark()
+    e = await d.until("start", since=n, sec=170)
+    expect(e and e[2]["bank"] == "B", f"ohne WLAN nach 10 Minuten zurueck in Bank B ({e and d.find('stand', since=n) and ''})")
+    d.do("fast", False)
+    d.do("wlans", {NET: KEY})
+    expect(await joined(d, n, 40), "die alte Firmware ist wieder im Heimnetz")
+    c, b = await web("/log")
+    b = b.decode()
+    starts = [i for i in range(len(b)) if b.startswith("DGNWG02LM Firmware", i)]
+    old = b[:starts[-1]] if starts else ""
+    expect(c == 200 and "[wlan] verbinde" in old and "Rueckfall" in old,
+           "/log zeigt noch, was die andere Firmware zuletzt ausgegeben hat: " + repr(old[-300:]))
+    expect("with *" in b and NET not in b and KEY not in b, "Name und Passwort des WLAN stehen nicht darin")
+    # eine, die viermal nacheinander nicht fertig startet
+    await asyncio.sleep(1)
+    n = d.mark()
+    c, b = await web("/ota", d.bin["dgw-emu"], timeout=90)
+    e = await d.until("start", since=n, sec=20)
+    expect(c == 200 and e and e[2]["bank"] == "A", "noch ein Update in Bank A")
+    d.do("wlans", {})
+    banks = []
+    for i in range(5):
+        n = d.mark()
+        await asyncio.sleep(2)
+        e = d.find("start", since=n)
+        if not e:
+            d.do("reset", "Test")
+            e = await d.until("start", since=n, sec=15)
+        banks.append(e[2]["bank"])
+        if banks[-1] == "B":
+            break
+    expect(banks[-1] == "B" and 3 <= len(banks) <= 4, f"viermal abgestuerzt: zurueck in Bank B ({' '.join(banks)})")
+    d.do("wlans", {NET: KEY})
+    return d
+
+
+async def part_wlan():
+    d = await configured()
+    expect(await joined(d), "im Heimnetz")
+    n = d.mark()
+    d.do("event", 3)
+    expect(await d.until("text", "WLAN-Verbindung verloren", 10, n), "WLAN weg")
+    e = await joined(d, n, 30)
+    expect(e, "verbindet sich wieder")
+    c, b = await web("/status")
+    expect(c == 200, "Weboberflaeche geht")
+    # Router ohne DHCP-Server
+    n = d.mark()
+    d.do("dhcp", {"on": False})
+    d.do("event", 3)
+    expect(await d.until("dhcp", "suchen", 30, n), "fragt nach einer Adresse")
+    d.do("fast", True)
+    expect(await d.until("text", "getrennt, Grund", 60, n), "keine Adresse: versucht es neu")
+    n = d.mark()
+    d.do("dhcp", {"on": True, "lease": 120})
+    expect(await joined(d, n, 40), "Adresse da, sobald der Router antwortet")
+    n = d.mark()
+    k = await d.until("dhcp", "anfordern", 60, n)
+    expect(k, "erneuert die Adresse vor dem Ablauf")
+    d.do("fast", False)
+    await asyncio.sleep(1)
+    c, b = await web("/status")
+    expect(c == 200, "Weboberflaeche geht weiter")
+    n = d.mark()
+    c, b = await web("/wlan", b"", timeout=30)
+    return d
+
+
+async def part_dauer():
+    """viele Runden, die Uhr laeuft dabei ueber (nach 49,7 Tagen): der Speicher darf nicht weniger werden"""
+    import aioesphomeapi as E
+    d = await configured(first=[("ticks", 2 ** 32 - 25000)])
+    expect(await joined(d), "im Heimnetz")
+    key = await set_key()
+    T.server(8196, ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"])
+    heap, rounds = [], int(os.environ.get("DGW_RUNDEN", 10))
+    for i in range(rounds):
+        c, by, st, svcs = await session(d, key, "")
+        L, M = by["licht"], by["lautsprecher"]
+        c.light_command(L, state=True, rgb=(i % 2, 1.0, 0.0), effect="Regenbogen" if i % 3 else "Pulsieren")
+        n, t = os.path.getsize(d.pcm), time.time()
+        c.media_player_command(M, media_url=f"https://{emu.PC}:8196/", announcement=True)
+        ok = await wait(d, lambda: os.path.getsize(d.pcm) - n > 150000, 30)
+        ok = ok and await wait(d, lambda: int(st[M].state) == 1, 10)
+        for path in ("/", "/status", "/diag", "/jn5169/net", "/gibtsnicht"):
+            a, b = await web(path)
+            ok = ok and a == (404 if "nicht" in path else 200) and len(b) > 10
+        bad = E.APIClient(emu.GW, 6053, None, noise_psk=base64.b64encode(os.urandom(32)).decode())
+        try:
+            await bad.connect(login=True)
+            ok = False
+        except E.APIConnectionError:
+            pass
+        await bad.disconnect(force=True)
+        s = socket.create_connection((emu.GW, 80))      # haengt und verschwindet
+        s.sendall(b"POST /ota HTTP/1.1\r\nX-DGW: 1\r\nContent-Length: 400000\r\n\r\n" + b"MRVL" * 99)
+        s.close()
+        await c.disconnect(force=i % 2 > 0)
+        if i % 4 == 3:
+            n = d.mark()
+            d.do("event", 3)
+            ok = ok and await joined(d, n, 30)
+        await asyncio.sleep(2.2)
+        e = [e[2] for e in d.lines if e[1] == "stand"][-1]
+        heap.append(e["heap"][0])
+        expect(ok, f"Runde {i + 1} ({time.time() - t:.1f} s): {heap[-1]} Bytes frei, Uhr {e['ticks']}")
+    expect([e[2] for e in d.lines if e[1] == "stand"][-1]["ticks"] < 2 ** 31, "die Uhr ist uebergelaufen")
+    half = len(heap) // 2
+    expect(max(heap[half:]) >= max(heap[1:half]) - 200, f"der freie Speicher bleibt gleich: {heap}")
+    return d
+
+
+async def part_initial():
+    d = Dev("dgw-initial-emu")
+    n = await setup_like_a_phone(d)
+    expect(await d.until("start", since=n, sec=20) and await joined(d, n), "nach der Einrichtung im Heimnetz")
+    c, b = await web("/")
+    expect(c == 200 and b"Initial-Version" in b, f"Weboberflaeche ({len(b)} Bytes)")
+    fw = d.bin["dgw-emu"]
+    c, b = await web("/ota", fw[:-1] + b"x", timeout=90)
+    expect(c == 400, "beschaedigte Datei abgelehnt: " + b.decode())
+    n, t = d.mark(), time.time()
+    c, b = await web("/ota", fw, timeout=90)
+    e = await d.until("start", since=n, sec=20)
+    expect(c == 200 and e and e[2]["bank"] == "A" and "initial" not in e[2]["version"], f"normale Firmware eingespielt ({time.time() - t:.1f} s)")
+    expect(await joined(d, n), "sie uebernimmt das WLAN")
+    return d
+
+
+async def main():
+    d = None
+    try:
+        d = await asyncio.wait_for(globals()["part_" + PART](), 280)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        expect(False, f"{type(e).__name__}: {e}")
+        d = d or DEVS[-1]
+    d = DEVS[-1]
+    s = next((e[2] for e in reversed(d.lines) if e[1] == "stand"), None)
+    if s:
+        for k, (a, b) in sorted(s["stapel"].items()):
+            expect(a <= b * 0.85, f"Stapel {k}: {a} von {b} Bytes")
+        expect(s["heap"][1] > 40000, f"freier Speicher: {s['heap'][0]}, am wenigsten {s['heap'][1]} Bytes")
+    expect(not d.crashes(), "kein Absturz" + "".join("\n      " + str(x) for x in d.crashes()[:4]))
+    if os.environ.get("DGW_LOG"):
+        open(os.environ["DGW_LOG"], "w").write("".join(f"{e[0] - T0:7.2f} {e[1]}: {str(e[2])[:300]}\n" for e in d.lines if e[1] not in ("flash", "zigbee-flash")))
+    if FAILS:
+        print("\n".join(f"      {e[0] - T0:7.2f} {e[1]}: {str(e[2])[:300]}" for e in d.lines if e[1] not in ("pwm", "stand", "flash", "zigbee-flash", "dhcp-antwort"))[-6000:])
+    print("FEHLER" if FAILS else f"ALLES OK: {PART} ({time.time() - T0:.0f} s)")
+    d.p.kill()
+    os._exit(bool(FAILS))
+
+DEVS = []
+_init = Dev.__init__
+
+
+def init(self, *a, **k):
+    DEVS.append(self)
+    _init(self, *a, **k)
+
+
+Dev.__init__ = init
+
+if __name__ == "__main__":
+    asyncio.run(main())

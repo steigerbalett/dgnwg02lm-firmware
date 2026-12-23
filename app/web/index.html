@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gateway</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:light dark;--bg:#e9edec;--card:#fbfcfc;--ink:#15201e;--soft:#566561;--line:#d3dbd9;--field:#fff;--acc:#0a6a5c;--on:#fff;--tint:#dcebe8;--ok:#1b7a43;--bad:#b0301f;--warn:#fff1d2;--warnink:#5b4200;--body:#f4f6f6;--shade:#c4cecb}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1514;--card:#18211f;--ink:#e6eeec;--soft:#9badaa;--line:#2b3735;--field:#101716;--acc:#5fd0bb;--on:#06251f;--tint:#1d3530;--ok:#6cd394;--bad:#ff8d7c;--warn:#3b2f10;--warnink:#ffe2a0;--body:#26312f;--shade:#0c1110}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main,header,nav div{max-width:760px;margin:0 auto;padding:0 16px}
+header{display:flex;align-items:center;gap:20px;padding-top:24px;padding-bottom:20px}
+.dev{--c:#8a9996;--g:0;flex:none;width:92px;height:92px;border-radius:50%;background:var(--c);display:grid;place-items:center;box-shadow:0 0 calc(var(--g)*34px) var(--c);transition:background .3s,box-shadow .3s}
+.dev i{width:74px;height:74px;border-radius:50%;background:var(--body);display:block;border:1px solid var(--shade)}
+h1{font-size:24px;line-height:1.2;margin:0 0 4px;font-weight:650}
+h1 span{font-weight:400;color:var(--soft);overflow-wrap:anywhere}
+header p{margin:0;color:var(--soft)}
+nav{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
+nav div{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}
+nav button{all:unset;cursor:pointer;padding:12px 10px 10px;white-space:nowrap;color:var(--soft);border-bottom:3px solid transparent}
+nav button[aria-selected=true]{color:var(--ink);font-weight:600;border-color:var(--acc)}
+main{padding-top:20px;padding-bottom:88px}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px 20px;margin-bottom:16px}
+h2{font-size:18px;line-height:1.3;margin:0 0 6px;font-weight:650}
+section>p{margin:0 0 14px;color:var(--soft);max-width:62ch}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:9px 24px;margin:0}
+dt{color:var(--soft)}dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.good{color:var(--ok)}.bad{color:var(--bad)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.row+.row,.field+.row{margin-top:14px}
+button.b,label.b{font:inherit;font-weight:600;cursor:pointer;min-height:44px;padding:9px 18px;border-radius:9px;border:1px solid var(--acc);background:none;color:var(--acc);display:inline-flex;align-items:center}
+button.p{background:var(--acc);color:var(--on)}
+.fx button[aria-pressed=true]{background:var(--acc);color:var(--on)}.fx .b{font-weight:550}
+button.d{border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input[type=file]:focus-visible+label{outline:3px solid var(--acc);outline-offset:2px}
+.field{display:block;margin:0 0 14px}
+.field span{display:block;margin-bottom:4px;font-weight:550}
+.field small,.hint{color:var(--soft);font-size:14px}
+input[type=text],input[type=password],input[type=number],select{font:inherit;width:100%;min-height:44px;padding:8px 12px;border-radius:9px;border:1px solid var(--shade);background:var(--field);color:var(--ink)}
+@media(prefers-color-scheme:dark){input[type=text],input[type=password],input[type=number],select{border-color:#465552}}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc);margin:0}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;accent-color:var(--acc);margin:0;flex:none}
+.check{display:flex;gap:10px;align-items:flex-start;margin:0 0 14px;cursor:pointer}
+.way{border:0;margin:0;padding:0}form .hint{margin:0 0 14px}.check .hint{margin:0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:0 14px;align-items:end}
+.two{display:grid;grid-template-columns:1fr 120px;gap:0 14px}
+.sw{width:44px;height:44px;border-radius:50%;border:1px solid var(--shade);cursor:pointer;padding:0;background:var(--s)}
+.sw[aria-pressed=true]{box-shadow:0 0 0 3px var(--card),0 0 0 6px var(--acc)}
+.dev.rb{background:conic-gradient(red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
+.own{list-style:none;margin:0 0 16px;padding:0;max-width:none}.own li{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;margin:0;padding:10px 0;border-bottom:1px solid var(--line)}.own span{flex:1 1 140px;overflow-wrap:anywhere}
+input[type=color]{width:64px;height:44px;padding:3px;border-radius:9px;border:1px solid var(--shade);background:var(--field);cursor:pointer}
+.vh{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
+progress{width:100%;height:10px;accent-color:var(--acc);margin-top:14px;display:block}
+.state{margin:10px 0 0;font-variant-numeric:tabular-nums}.state:empty{display:none}h2+dl{margin-top:12px}
+ol{margin:0 0 16px;padding-left:22px;max-width:62ch}li{margin:4px 0}
+.note{background:var(--warn);color:var(--warnink);border-radius:9px;padding:12px 16px;margin-bottom:16px}
+.note button{all:unset;cursor:pointer;text-decoration:underline;font-weight:600}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;z-index:3}
+#toast.err{background:var(--bad);color:var(--card)}
+dialog{border:0;border-radius:14px;padding:22px;max-width:420px;width:calc(100% - 32px);background:var(--card);color:var(--ink)}
+dialog::backdrop{background:#0009}dialog p{margin:0 0 18px}dialog .row{justify-content:flex-end}
+pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);border-radius:9px;background:var(--field);font-size:13px;line-height:1.45}
+[hidden]{display:none!important}
+@media(max-width:480px){header{gap:16px}.dev{width:72px;height:72px}.dev i{width:57px;height:57px}section{padding:16px}dl{gap:9px 16px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<div class="dev" id="dev"><i></i></div>
+<div><h1>Xiaomi Gateway 2 <span id="hn"></span></h1><p id="sub">Verbinde ...</p></div>
+</header>
+<nav><div role="tablist" id="tabs">
+<button role="tab" data-t="home">Übersicht</button>
+<button role="tab" data-t="light">Licht &amp; Ton</button>
+<button role="tab" data-t="zig">Zigbee</button>
+<button role="tab" data-t="set">Einstellungen</button>
+<button role="tab" data-t="sys">System</button>
+</div></nav>
+<main>
+<div class="note" id="nopw" hidden>Die Oberfläche ist ohne Passwort erreichbar. <button data-go="set">Passwort festlegen</button></div>
+
+<div id="t_home">
+<div class="note" id="warnn" hidden></div>
+<section><h2>Status</h2><dl>
+<dt>Home Assistant</dt><dd id="s_ha">–</dd>
+<dt id="s_ttsl">Sprachausgabe</dt><dd id="s_tts">–</dd>
+<dt>Helligkeit</dt><dd id="s_lux">–</dd>
+<dt>IP-Adresse</dt><dd id="s_ip">–</dd>
+<dt>Hostname</dt><dd id="s_host">–</dd>
+<dt>WLAN</dt><dd id="s_wl">–</dd>
+<dt>Laufzeit</dt><dd id="s_up">–</dd>
+<dt>Letzter Neustart</dt><dd id="s_why">–</dd>
+<dt>Uhrzeit</dt><dd id="s_time">–</dd>
+<dt>Zigbee-Chip</dt><dd id="s_jn">–</dd>
+<dt>Zigbee-Firmware</dt><dd id="s_jv">–</dd>
+<dt>Firmware</dt><dd id="s_version">–</dd>
+<dt>Geräte-ID</dt><dd id="s_id">–</dd>
+</dl></section>
+</div>
+
+<div id="t_light" hidden>
+<section><h2>Licht</h2><p>Der LED-Ring. Farbe, Helligkeit und Effekt stellst du getrennt ein, unabhängig vom Ton. Änderungen gelten sofort, auch in Home Assistant.</p>
+<div class="field"><span>Farbe</span></div><div class="row" id="sws">
+<input type="color" id="col" aria-label="Farbe wählen" value="#ffffff">
+</div>
+<div class="row"><label class="field" style="width:100%;margin:0"><span>Helligkeit</span><input type="range" id="bri" min="1" max="255" value="255"></label></div>
+<div class="field" style="margin-top:14px"><span id="fxl">Effekt</span><div class="row fx" id="fxs" role="group" aria-labelledby="fxl"></div></div>
+<div class="row"><button class="b p" id="ledon">Einschalten</button><button class="b" id="ledoff">Ausschalten</button></div>
+</section>
+<section><h2>Ton</h2>
+<label class="field"><span>Klang</span><select id="tone"></select></label>
+<label class="field"><span>Lautstärke <b id="volv"></b></span><input type="range" id="vol" min="0" max="100"></label>
+<div class="row"><button class="b p" id="play">Abspielen</button><button class="b" id="stop">Stopp</button></div>
+</section>
+<section><h2>Eigene Töne</h2><p id="ownp">Wähle eine Tondatei, zum Beispiel MP3 oder WAV. Dein Browser wandelt sie um, danach steht der Ton oben in der Liste und in Home Assistant.</p>
+<ul class="own" id="own"></ul>
+<div class="row"><input class="vh" type="file" id="snd" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac"><label class="b" for="snd">Datei wählen</label><span class="hint" id="sndname">keine Datei gewählt</span></div>
+<label class="field" style="margin-top:14px"><span>Name</span><input type="text" id="sndn" maxlength="23" autocomplete="off"></label>
+<div class="row"><button class="b p" id="sndup" disabled>Hochladen</button></div>
+<progress id="sndp" max="100" value="0" hidden></progress><p class="state" id="sndst" role="status"></p>
+</section>
+</div>
+
+<div id="t_zig" hidden>
+<section><h2>Router anlernen</h2>
+<p>Bringt den Zigbee-Router in den Kopplungsmodus. Dafür muss die Router-Firmware auf dem Chip sein.</p>
+<ol><li>In Zigbee2MQTT oder ZHA das Anlernen einschalten.</li>
+<li>Hier „Kopplung starten“ drücken. Der Router vergisst sein altes Netz und sucht ein offenes.</li>
+<li>Der Router erscheint in Zigbee2MQTT oder ZHA, und hier steht „verbunden“. Findet er nichts, sucht er alle 10 Sekunden weiter.</li></ol>
+<p>Zustand: <b id="znet">wird abgefragt ...</b></p>
+<div class="row"><button class="b p" id="pair">Kopplung starten</button><button class="b" id="jreset">Nur neu starten</button></div>
+<p class="state" id="pairst" role="status"></p>
+</section>
+<section><h2>Zigbee-Chip flashen</h2>
+<p>Für die Router-Firmware (.bin). Der bisherige Inhalt des Chips wird überschrieben.</p>
+<p>Installiert: <b id="zver">–</b></p>
+<div class="row"><input class="vh" type="file" id="jn" accept=".bin"><label class="b" for="jn">Datei wählen</label><span class="hint" id="jnname">keine Datei gewählt</span></div>
+<div class="row"><label class="check" style="margin:0"><input type="checkbox" id="ee"><span>Zigbee-Netz löschen (EEPROM)<br><small class="hint">Nur beim allerersten Flashen der Router-Firmware nötig</small></span></label></div>
+<div class="row"><button class="b p" id="jnup" disabled>Flashen</button><button class="b" id="info">Chip-Info</button></div>
+<progress id="jnp" max="100" value="0" hidden></progress><p class="state" id="jnst" role="status"></p>
+</section>
+</div>
+
+<div id="t_set" hidden>
+<section><h2>Home Assistant</h2><p>Speichern startet das Gateway neu, wenn sich etwas geändert hat.</p>
+<form id="fm" autocomplete="off">
+<fieldset class="way"><legend class="vh">Verbindung</legend>
+<label class="check"><input type="radio" name="ha_direct" value="1"><span>Direkt verbinden<br><small class="hint">Ohne MQTT-Server, mit Sprachausgabe. Home Assistant findet das Gateway selbst und zeigt es unter „Geräte &amp; Dienste“ als ESPHome an.</small></span></label>
+<label class="check"><input type="radio" name="ha_direct" value="0"><span>Über MQTT<br><small class="hint">Mit Sirene, aber ohne Sprachausgabe.</small></span></label></fieldset>
+<p class="hint" id="hadd" hidden>Findet Home Assistant das Gateway nicht, füge dort die Integration ESPHome hinzu, mit der Adresse <b id="hip"></b> und Port 6053.</p>
+<div id="mq"><div class="two"><label class="field"><span>Server</span><input type="text" name="mqtt_host" maxlength="63" placeholder="192.168.1.10"></label>
+<label class="field"><span>Port</span><input type="number" name="mqtt_port" min="1" max="65535" required></label></div>
+<label class="field"><span>Benutzer</span><input type="text" name="mqtt_user" maxlength="63"></label>
+<label class="field"><span>Passwort</span><input type="password" name="mqtt_pass" maxlength="63" autocomplete="new-password"></label>
+<label class="check" id="mpc"><input type="checkbox" name="mqtt_pass_clear" value="1"><span>Gespeichertes Passwort entfernen</span></label></div>
+<button class="b p">Speichern</button></form></section>
+<section id="encs"><h2>Verschlüsselung</h2><p id="enct"></p>
+<div class="row" id="encr"><button class="b" id="encx">Schlüssel löschen</button></div><p class="hint" id="ench" style="margin-top:10px">Nur nötig, wenn Home Assistant neu aufgesetzt wurde und sich nicht mehr verbinden kann. Home Assistant vergibt danach selbst einen neuen Schlüssel.</p></section>
+<section><h2>Nachtmodus</h2><p>Dämpft Licht und Ton, solange es im Raum dunkel ist. Alarmtöne, Lichtsignale und Aktionen mit eigener Lautstärke bleiben wie eingestellt.</p>
+<form id="fn"><label class="check"><input type="checkbox" name="night"><span>Nachtmodus verwenden<br><small class="hint">Leuchtet der Ring, geht er alle 10 Minuten kurz aus, damit der Sensor den Raum messen kann.</small></span></label>
+<label class="field"><span>Dunkel unter diesem Wert</span><input type="number" name="night_lux" min="1" max="100000" required><small>Jetzt gemessen: <b id="nlux">–</b></small></label>
+<div class="pair"><label class="field"><span>Licht nachts (%)</span><input type="number" name="night_led" min="0" max="100" required></label>
+<label class="field"><span>Ton nachts (%)</span><input type="number" name="night_vol" min="0" max="100" required></label></div>
+<button class="b p">Speichern</button></form></section>
+<section><h2>Taster</h2><p>Das macht das Gateway selbst, auch ohne Home Assistant. Kurz, doppelt und lang drücken meldet es weiterhin dorthin.</p>
+<form id="fb"><label class="check"><input type="checkbox" name="btn_stop"><span>Ein Druck beendet einen laufenden Alarmton<br><small class="hint">Diesen Druck meldet das Gateway nicht an Home Assistant.</small></span></label>
+<label class="check"><input type="checkbox" name="btn_light"><span>Ein kurzer Druck schaltet das Licht</span></label>
+<button class="b p">Speichern</button></form></section>
+<section><h2>Helligkeit in Lux</h2><p id="luxt"></p>
+<form id="fl"><label class="field"><span>Gemessene Helligkeit (lx)</span><input type="number" name="lux_ref" min="1" max="100000" required><small>Rohwert des Sensors: <b id="lraw">–</b></small></label>
+<div class="row"><button class="b p">Abgleichen</button><button type="button" class="b" id="lclr" hidden>Abgleich entfernen</button></div></form></section>
+<section id="luxs"><h2>Messreihe für den Lichtsensor</h2><p>Nur in dieser Version. Die Messreihe zeigt, wie der Rohwert des Sensors mit der Helligkeit steigt.</p>
+<ol><li>Leg das Luxmeter direkt neben den Lichtsensor des Gateways, in gleicher Richtung.</li><li>Trag den Wert ein und tippe auf „Messen“. Der Ring geht dabei etwa eine Sekunde aus.</li><li>Wiederhole das bei 8 bis 10 Helligkeiten, zum Beispiel 0, 5, 20, 50, 100, 300, 1000 und 5000 lx.</li><li>Speichere die Datei. Aus ihr wird die Kennlinie für die nächste Version berechnet.</li></ol>
+<form id="lt"><div class="pair"><label class="field"><span>Luxmeter (lx)</span><input type="number" name="lx" min="0" max="200000" step="any" required></label>
+<label class="field"><span>Lichtquelle</span><select name="src"><option>Tageslicht</option><option>LED</option><option>Glühlampe</option><option>Leuchtstofflampe</option><option>gemischt</option></select></label></div>
+<div class="row"><button class="b p" id="ltgo">Messen</button><button type="button" class="b" id="ltdel" hidden>Letzten Wert löschen</button><button type="button" class="b" id="ltsave" hidden>Als Datei speichern</button></div></form>
+<pre id="ltt" hidden></pre></section>
+<section><h2>Warnung bei Ausfall</h2><p>Der Ring blinkt rot und ein Ton erklingt, wenn das WLAN oder Home Assistant wegbleibt. Drei Abbrüche in zwei Minuten lösen sofort aus, so fällt auch ein WLAN-Störer auf. Verhindern kann das Gateway die Störung nicht. Ein Druck auf die Taste beendet die Warnung.</p>
+<form id="fa"><label class="check"><input type="checkbox" name="warn"><span>Warnung verwenden<br><small class="hint">Auch ein Neustart von Router oder Home Assistant löst sie aus, wenn er länger dauert als hier eingestellt.</small></span></label>
+<div class="pair"><label class="field"><span>WLAN weg seit (s)</span><input type="number" name="warn_wlan" min="10" max="600" required></label>
+<label class="field"><span>Home Assistant weg seit (s)</span><input type="number" name="warn_ha" min="30" max="7200" required></label></div>
+<div class="pair"><label class="field"><span>Ton</span><select name="warn_tone" id="wtone"></select></label>
+<label class="field"><span>Dauer (s, 0 = nur Licht)</span><input type="number" name="warn_sec" min="0" max="600" required></label></div>
+<button class="b p">Speichern</button></form></section>
+<section><h2>Name im Netzwerk</h2><p>Unter diesem Namen steht das Gateway im Router. Mit direkter Verbindung zu Home Assistant ist es auch unter <b id="hloc"></b> erreichbar. Speichern startet das Gateway neu.</p>
+<form id="fh" autocomplete="off"><label class="field"><span>Hostname</span><input type="text" name="hostname" maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Buchstaben ohne Umlaute, Ziffern und Bindestriche, am Anfang und Ende kein Bindestrich" autocapitalize="off" spellcheck="false"><small>Leer lassen für <b id="hdef"></b></small></label>
+<button class="b p">Speichern</button></form></section>
+<section><h2>Einrichtungs-WLAN</h2><p>Fehlt das WLAN 15 Minuten, öffnet das Gateway für 5 Minuten das WLAN „DGNWG02LM-…“. Dort stellst du ein neues WLAN ein, ohne die Taste zu drücken. Danach versucht es wieder das bisherige.</p>
+<form id="fs"><label class="check"><input type="checkbox" name="setup_auto"><span>Bei Ausfall automatisch öffnen<br><small class="hint" id="setpw"></small></span></label>
+<button class="b p">Speichern</button></form></section>
+<section><h2>Web-Passwort</h2><p>Schützt diese Oberfläche. Der Benutzername beim Anmelden ist egal.</p>
+<form id="fw"><label class="field"><span>Neues Passwort</span><input type="password" name="web_pass" maxlength="63" autocomplete="new-password" required></label>
+<div class="row"><button class="b p">Passwort speichern</button><button type="button" class="b" id="wpc" hidden>Passwort entfernen</button></div></form></section>
+</div>
+
+<div id="t_sys" hidden>
+<section><h2>Firmware-Update</h2>
+<p>Schreibt die Datei in die andere Bank, prüft sie und startet neu. Die laufende Firmware bleibt als Rückfall erhalten. Währenddessen nicht vom Strom trennen.</p>
+<div class="row"><input class="vh" type="file" id="fwf" accept=".bin"><label class="b" for="fwf">Datei wählen</label><span class="hint" id="fwname">keine Datei gewählt</span></div>
+<div class="row"><button class="b p" id="fwup" disabled>Installieren</button></div>
+<progress id="fwp" max="100" value="0" hidden></progress><p class="state" id="fwst" role="status"></p></section>
+<section><h2>Update aus Home Assistant</h2>
+<p>Lege die Firmware in Home Assistant in den Ordner <b>config/www</b>. Das Gateway sieht alle 6 Stunden nach und zeigt neue Versionen in Home Assistant als Update an. Ein leeres Feld schaltet das ab.</p>
+<form id="fu"><label class="field"><span>Gateway-Firmware</span><input type="text" name="upd_url" maxlength="127" placeholder="https://homeassistant.local:8123/local/dgw.bin" autocapitalize="off" spellcheck="false"></label>
+<label class="field"><span>Zigbee-Firmware</span><input type="text" name="upd_zb" maxlength="127" placeholder="https://homeassistant.local:8123/local/zigbee.bin" autocapitalize="off" spellcheck="false"></label>
+<div class="row"><button class="b p">Speichern</button><button type="button" class="b" id="uchk">Jetzt suchen</button><button type="button" class="b" id="uins0" hidden></button><button type="button" class="b" id="uins1" hidden></button></div></form><p class="state" id="ust0" role="status"></p><p class="state" id="ust1" role="status"></p></section>
+<section><h2>Einstellungen sichern</h2><p>In der Datei stehen alle Einstellungen dieser Oberfläche, aber keine Passwörter, keine WLAN-Daten, nicht der Schlüssel von Home Assistant und keine eigenen Töne.</p>
+<div class="row"><button class="b" id="bak">Sichern</button><input class="vh" type="file" id="res" accept=".json"><label class="b" for="res">Zurückspielen</label></div><p class="state" id="bakst" role="status"></p></section>
+<section><h2>Werkseinstellungen</h2><p>Setzt alle Einstellungen zurück, auch das Web-Passwort und den Schlüssel von Home Assistant. Die Firmware beider Chips und das Zigbee-Netz bleiben.</p>
+<label class="check"><input type="checkbox" id="fatones"><span>Auch eigene Töne löschen</span></label>
+<label class="check"><input type="checkbox" id="fawlan"><span>Auch das WLAN vergessen<br><small class="hint">Danach öffnet das Gateway sein Einrichtungs-WLAN.</small></span></label>
+<div class="row"><button class="b d" id="fac">Zurücksetzen</button></div><p class="state" id="facst" role="status"></p></section>
+<section><h2>Gerät</h2><dl><dt>Bänke</dt><dd id="s_bank">–</dd><dt>Bestätigt</dt><dd id="s_conf">–</dd></dl>
+<div class="row" style="margin-top:16px"><button class="b" id="boot">Neu starten</button><button class="b d" id="other">Andere Bank starten</button></div><p class="state" id="devst" role="status"></p></section>
+<section><h2>Diagnose</h2><p>Technische Werte zu Ton und Zigbee-Chip für die Fehlersuche. Passwörter und WLAN-Daten stehen nicht darin.</p>
+<div class="row"><button class="b" id="diag">Diagnose herunterladen</button></div><pre id="diagt" hidden></pre></section>
+</div>
+</main>
+<div id="toast" role="status" hidden></div>
+<dialog id="dlg"><h2 id="dlgh"></h2><p id="dlgp"></p><div class="row"><button class="b" id="dlgn">Abbrechen</button><button class="b p" id="dlgy"></button></div></dialog>
+<script>
+const $=i=>document.getElementById(i),H={'X-DGW':'1'},wait=t=>new Promise(r=>setTimeout(r,t));
+const UN=['Gateway','Zigbee'];let tones=null,st=null,stAt=0,filled=0,busy=0,polling=0,tt=0,zn=null,zrun=0;
+// every request has a time limit: a restarting gateway never answers
+async function req(u,o,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||15000);try{const r=await fetch(u,{...o,signal:c.signal}),b=await r.arrayBuffer();return{ok:r.ok,status:r.status,bytes:new Uint8Array(b),json:()=>JSON.parse(new TextDecoder().decode(b))}}finally{clearTimeout(t)}}
+function toast(m,err){const t=$('toast');t.textContent=m;t.className=err?'err':'';t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,err?8000:3500)}
+function why(e){return e.name=='AbortError'?'keine Antwort vom Gateway':e instanceof TypeError?'Gateway nicht erreichbar':(e.message||String(e))}
+async function post(u,b,ms){const r=await req(u,{method:'POST',headers:H,body:b},ms),j=r.json();if(!j.ok)throw Error(j.msg);return j.msg}
+async function act(u,b,quiet){try{const m=await post(u,b);if(!quiet)toast(m);load();return true}catch(e){toast(why(e),1);return false}}
+function ask(h,p,y){return new Promise(r=>{const d=$('dlg');$('dlgh').textContent=h;$('dlgp').textContent=p;$('dlgy').textContent=y;
+let ok=false;$('dlgy').onclick=()=>{ok=true;d.close()};$('dlgn').onclick=()=>d.close();d.onclose=()=>r(ok);d.showModal()})}
+function tab(t){if(!$('t_'+t))t='home';for(const b of $('tabs').children){const s=b.dataset.t==t;b.setAttribute('aria-selected',s);$('t_'+b.dataset.t).hidden=!s}document.querySelector('[data-t='+t+']').scrollIntoView({block:'nearest',inline:'center'});history.replaceState(null,'','#'+t)}
+$('tabs').onclick=e=>{if(e.target.dataset.t)tab(e.target.dataset.t)};
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>tab(b.dataset.go));
+tab(location.hash.slice(1)||'home');
+
+function put(i,t,c){const e=$(i);e.textContent=t;e.className=c||''}
+function dur(s){const d=Math.floor(s/86400),h=Math.floor(s/3600)%24,m=Math.floor(s/60)%60;return d?d+' d '+h+' h':h?h+' h '+m+' min':m+' min'}
+const hex=n=>n.toString(16).padStart(2,'0');
+function bank(b){const m=/aktiv 0x([0-9a-f]+)/.exec(b);return m?'Bank '+(m[1]=='a000'?'A':'B')+' läuft ('+b+')':b}
+function show(s){st=s;stAt=Date.now();
+const dir=s.cfg.ha_direct,up=dir?s.api:s.mqtt;$('sub').textContent=up?(dir?'Mit Home Assistant verbunden':'Mit dem MQTT-Server verbunden'):dir?'Wartet auf Home Assistant':s.cfg.mqtt_host?'MQTT-Server nicht erreichbar':'MQTT ist noch nicht eingerichtet';
+put('s_ha',(up?'verbunden':'nicht verbunden')+(dir?', direkt'+(up?s.enc?', verschlüsselt':', unverschlüsselt':''):', MQTT'),up?'good':'bad');put('s_tts',s.net?'läuft':s.tts=='ok'?'zuletzt ohne Fehler':s.tts,/^Fehler/.test(s.tts)?'bad':'');$('s_tts').hidden=$('s_ttsl').hidden=!dir;$('hip').textContent=s.ip;put('s_lux',s.lux<0?'–':s.lux+(s.cfg.lux_ref?' lx':' (Rohwert)'));put('s_ip',s.ip);put('s_host',s.host);put('s_up',dur(s.uptime));put('s_why',s.start);put('s_time',s.time||'nicht bekannt, kommt von Home Assistant');put('s_wl',(s.rssi?s.rssi+' dBm, '+(s.rssi>-60?'sehr gut':s.rssi>-70?'gut':s.rssi>-80?'schwach':'sehr schwach'):'–')+(s.losses?', '+s.losses+(s.losses==1?' Abbruch':' Abbrüche'):''));
+$('lraw').textContent=s.raw<0?'–':s.raw;$('lclr').hidden=!s.cfg.lux_ref;$('luxt').textContent=s.cfg.lux_ref?'Abgeglichen: Rohwert '+s.cfg.lux_raw+' entspricht '+s.cfg.lux_ref+' lx. Für einen neuen Abgleich miss wieder direkt am Gateway.':'Der Sensor liefert zuerst nur einen Rohwert. Miss bei hellem Raum und ausgeschaltetem Ring direkt am Gateway, mit einem Luxmeter oder einer Handy-App, und trag den Wert ein.';
+$('nlux').textContent=s.lux<0?'–':s.lux+(s.cfg.lux_ref?' lx':'')+(s.dark?' (Nachtmodus ist aktiv)':'');$('warnn').hidden=!s.warning;$('warnn').textContent=['','Warnung: Das WLAN bricht immer wieder ab. Vielleicht stört es jemand.','Warnung: Das WLAN war weg.','Warnung: Home Assistant ist nicht erreichbar.'][s.warning]||'';
+{const inst=s.upd.some(u=>u.pct>=0),url=[s.cfg.upd_url,s.cfg.upd_zb];$('uchk').disabled=inst||!(url[0]||url[1]);s.upd.forEach((u,i)=>{$('ust'+i).textContent=!url[i]?'':UN[i]+': '+(u.pct>=0?'Installiere, '+u.pct+' % ...':u.msg);const b=$('uins'+i);b.hidden=!u.new||inst;b.textContent=UN[i]+' '+u.ver+' installieren'})}
+$('hn').textContent=s.host;document.title=s.host+' – Xiaomi Gateway 2';$('hloc').textContent=s.host+'.local';$('hdef').textContent=$('fh').hostname.placeholder=s.host_def;
+$('setpw').textContent=s.cfg.web_pass_set?'Es gilt dein Web-Passwort, wenn es mindestens 8 Zeichen hat, sonst „gateway2setup“.':'Passwort: gateway2setup. Lege unten ein Web-Passwort mit mindestens 8 Zeichen fest, dann gilt dieses.';
+if(s.jn_busy)put('s_jn','wird gelesen oder geschrieben');else zshow();put('s_version',s.version);put('s_id',s.id);put('s_bank',bank(s.bank));put('s_conf',s.confirmed?'ja':'nein, Rückfall ist aktiv');
+$('encs').hidden=!dir;$('encr').hidden=$('ench').hidden=!s.cfg.key_set;$('enct').textContent=s.cfg.key_set?'Die Verbindung zu Home Assistant ist mit einem eigenen Schlüssel gesichert. Ohne ihn nimmt das Gateway keine Verbindung an.':'Noch nicht eingerichtet. Home Assistant vergibt den Schlüssel selbst, sobald es sich verbindet.';
+$('nopw').hidden=!!s.cfg.web_pass_set;$('wpc').hidden=!s.cfg.web_pass_set;$('mpc').hidden=!s.cfg.mqtt_pass_set;
+$('fm').mqtt_pass.placeholder=s.cfg.mqtt_pass_set?'gespeichert, leer lassen = unverändert':'';
+const l=s.led,d=$('dev');d.classList.toggle('rb',!!(l.on&&l.rainbow));d.style.setProperty('--c',l.on?`rgb(${l.r},${l.g},${l.b})`:'#8a9996');d.style.setProperty('--g',l.on?.3+.7*l.bri/255:0);
+for(const b of $('fxs').children)b.setAttribute('aria-pressed',b.dataset.fx==l.fx);
+for(const b of $('sws').querySelectorAll('.sw'))b.setAttribute('aria-pressed',b.dataset.c?!l.rainbow&&b.dataset.c==hex(l.r)+hex(l.g)+hex(l.b):!!l.rainbow);
+if(document.activeElement!=$('col')&&(l.r||l.g||l.b))$('col').value='#'+hex(l.r)+hex(l.g)+hex(l.b);if(document.activeElement!=$('bri'))$('bri').value=l.bri;
+if(!filled){filled=1;const f=$('fm');for(const k of['mqtt_host','mqtt_port','mqtt_user'])f[k].value=s.cfg[k];f.ha_direct.value=dir?'1':'0';way();for(const i of['fh','fn','fa','fs','fu','fb'])for(const e of $(i).elements)if(e.name)e.type=='checkbox'?e.checked=!!s.cfg[e.name]:e.value=s.cfg[e.name];wt();$('vol').value=s.cfg.volume;$('volv').textContent=s.cfg.volume+' %'}}
+async function load(){if(polling)return;polling=1;try{const r=await req('/status',{},8000);if(r.ok)show(r.json())}catch(e){$('sub').textContent='Gateway nicht erreichbar'}polling=0}
+load();setInterval(()=>{if(!busy&&!document.hidden)load()},5000);
+
+function led(c){return act(`/test/led?r=${parseInt(c.slice(0,2),16)}&g=${parseInt(c.slice(2,4),16)}&b=${parseInt(c.slice(4),16)}&bri=${$('bri').value}`,null,1)}
+for(const[c,n]of[['ff0000','Rot'],['ff7a00','Orange'],['00ff00','Grün'],['00b4ff','Hellblau'],['0000ff','Blau'],['b400ff','Violett'],['ffffff','Weiß']]){const b=document.createElement('button');b.className='sw';b.dataset.c=c;b.style.setProperty('--s','#'+c);b.title=n;b.setAttribute('aria-label',n);b.onclick=()=>{$('col').value='#'+c;led(c)};$('sws').insertBefore(b,$('col'))}
+{const b=document.createElement('button');b.className='sw';b.style.background='conic-gradient(red,#ff0,#0f0,#0ff,#00f,#f0f,red)';b.title='Regenbogen';b.setAttribute('aria-label','Regenbogen, Farbverlauf');b.onclick=()=>act('/test/led?rainbow=1',null,1);$('sws').insertBefore(b,$('col'))}
+const cur=()=>$('col').value.slice(1);
+for(const[k,n]of[['steady','Dauerlicht'],['blink','Blinken'],['fast','Schnelles Blinken'],['flash','Flash'],['pulse','Pulsieren'],['sos','SOS']]){const b=document.createElement('button');b.className='b';b.dataset.fx=k;b.textContent=n;b.onclick=()=>act('/test/led?fx='+k,null,1);$('fxs').append(b)}
+$('col').onchange=()=>led(cur());$('bri').onchange=()=>act('/test/led?bri='+$('bri').value,null,1);$('ledon').onclick=()=>act('/test/led?on=1&bri='+$('bri').value,null,1);$('ledoff').onclick=()=>act('/test/led?on=0',null,1);
+const cfg=o=>act('/config',new URLSearchParams(o));
+$('vol').oninput=()=>$('volv').textContent=$('vol').value+' %';$('vol').onchange=()=>cfg({volume:$('vol').value});
+const play=async t=>{if(!await act('/test/siren?tone='+encodeURIComponent(t),null,1))return;await wait(3000);await load();if(st&&st.snd<0)toast('Der Lautsprecher bekommt keinen richtigen Takt. Unter System die Diagnose herunterladen.',1)};
+$('play').onclick=()=>play($('tone').value);$('stop').onclick=()=>act('/test/stop',null,1);
+function way(){const d=$('fm').ha_direct.value=='1';$('mq').hidden=d;$('hadd').hidden=!d;$('fm').mqtt_port.disabled=d}
+$('fm').onchange=way;
+$('fm').onsubmit=async e=>{e.preventDefault();const f=e.target;if(st&&!st.cfg.ha_direct&&st.cfg.mqtt_host&&f.ha_direct.value=='1'&&!await ask('Direkt verbinden?','Das Gateway verschwindet aus MQTT und kommt als ESPHome-Gerät neu dazu. Automationen mit seinen bisherigen Entitäten musst du anpassen.','Umstellen'))return;cfg(new FormData(f));f.mqtt_pass.value='';f.mqtt_pass_clear.checked=false};
+// the forms of the new functions: every value is sent, also a box that is off
+for(const i of['fh','fn','fa','fs','fu','fb'])$(i).onsubmit=e=>{e.preventDefault();const o={};for(const x of e.target.elements)if(x.name)o[x.name]=x.type=='checkbox'?+x.checked:x.value.trim();cfg(o)};
+function wt(){const w=$('wtone');if(!tones||!st)return;w.replaceChildren(...tones.own.map(o=>new Option(o.name,o.name)),...tones.tones.map(o=>new Option(o.name,o.key)));w.value=st.cfg.warn_tone;if(!w.value)w.value='alarm'}
+$('uchk').onclick=async()=>{let ok=0;for(const[i,u]of[[0,'upd_url'],[1,'upd_zb']])if(st.cfg[u])ok=await act('/update/check?what='+['gw','zigbee'][i]);if(ok)for(let i=0;i<4;i++){await wait(4000);load()}};
+for(const w of[0,1])$('uins'+w).onclick=async()=>{if(!await ask('Update installieren?',w?'Das Gateway lädt die Datei und schreibt sie in den Zigbee-Chip. Das dauert ein bis zwei Minuten, so lange ist der Router aus. Sein Netz behält er. Währenddessen nicht vom Strom trennen.':'Das Gateway lädt die Datei, prüft sie und startet neu. Währenddessen nicht vom Strom trennen.','Installieren'))return;const s=$('ust'+w);if(!await act('/update/install?what='+['gw','zigbee'][w],null,1))return;lock(1);
+for(;;){await wait(2000);let r=null;try{r=(await req('/status',{},5000)).json()}catch(e){}if(!r)continue;show(r);const p=r.upd[w].pct;if(p>=100&&!w){back(s,'Update fertig.');return}if(p<0){lock(0);if(r.uptime<60)location.reload();if(w)zwait();return}}};
+$('encx').onclick=async()=>{if(await ask('Schlüssel löschen?','Home Assistant meldet dann, dass die Verschlüsselung entfernt wurde. Bestätige das dort, danach vergibt es einen neuen Schlüssel.','Löschen'))act('/ha/forget-key')};
+$('fl').onsubmit=async e=>{e.preventDefault();if(await act('/config',new URLSearchParams({lux_ref:e.target.lux_ref.value}))){filled=0;e.target.reset()}};
+// ---- series for the light sensor, only in 0.8.x
+let ser=[];try{ser=JSON.parse(localStorage.luxs||'[]')}catch(e){}
+const LH='lx;quelle;'+['0,5','1','2'].map(g=>['mittel','min','max','n'].map(x=>x+'_x'+g).join(';')).join(';')+';zeit';
+const dec=v=>String(v).replace('.',',');
+function serShow(){$('ltt').textContent='    lx  Rohwerte bei 0,5 / 1 / 2\n'+ser.map(r=>dec(r.lx).padStart(6)+'  '+r.g.map(g=>dec(g.avg10/10)).join(' / ')+'  '+r.src).join('\n');$('ltt').hidden=$('ltdel').hidden=$('ltsave').hidden=!ser.length;try{localStorage.luxs=JSON.stringify(ser)}catch(e){}}
+serShow();
+$('lt').onsubmit=async e=>{e.preventDefault();const f=e.target,b=$('ltgo');b.disabled=true;try{const r=await req('/test/lux',{method:'POST',headers:{'X-DGW':'1'}}),j=r.json();if(!j.ok)throw Error(j.msg);
+ser.push({lx:+f.lx.value,src:f.src.value,g:j.gain,t:new Date().toISOString()});serShow();f.lx.value='';toast('Wert '+ser.length+' gemessen')}catch(x){toast(why(x),1)}b.disabled=false};
+$('ltdel').onclick=()=>{ser.pop();serShow()};
+$('ltsave').onclick=()=>save('lichtsensor.csv',[LH].concat(ser.map(r=>[dec(r.lx),r.src,...r.g.flatMap(g=>[dec(g.avg10/10),g.min,g.max,g.n]),r.t].join(';'))).join('\n')+'\n','text/csv');
+$('lclr').onclick=async()=>{if(await act('/config',new URLSearchParams({lux_ref:0})))filled=0};
+function save(name,b,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([b],{type}));a.download=name;document.body.append(a);a.click();a.remove()}
+$('bak').onclick=async()=>{await load();if(!st)return;const c={};for(const[k,v]of Object.entries(st.cfg))if(!/_set$/.test(k))c[k]=v;save('gateway-einstellungen-'+st.host+'.json',JSON.stringify({gateway:'DGNWG02LM',version:st.version,cfg:c},null,1),'application/json')};
+$('res').onchange=async()=>{const f=$('res').files[0],s=$('bakst');if(!f)return;try{let j=null;try{j=JSON.parse(await f.text())}catch(e){}if(!j||j.gateway!='DGNWG02LM'||typeof j.cfg!='object'||!j.cfg)throw Error('Das ist keine Sicherung dieses Gateways.');
+if(await ask('Einstellungen zurückspielen?','Die Datei ersetzt die jetzigen Einstellungen, auch den Hostnamen. Gespeicherte Passwörter bleiben.','Zurückspielen')){const m=await post('/config',new URLSearchParams(j.cfg));s.textContent=m;if(/Neustart/.test(m)){lock(1);back(s,'Einstellungen zurückgespielt.')}else{filled=0;load()}}}catch(e){s.textContent='Fehler: '+why(e)}$('res').value=''};
+$('fac').onclick=async()=>{const w=$('fawlan').checked,s=$('facst');if(!await ask('Alles zurücksetzen?',w?'Auch das WLAN wird gelöscht. Danach musst du das Gateway neu einrichten.':'Das WLAN bleibt. In Home Assistant musst du das Gateway danach vielleicht neu hinzufügen.','Zurücksetzen'))return;
+lock(1);try{s.textContent=await post('/factory?'+($('fatones').checked?'tones=1&':'')+(w?'wlan=1':''));if(w)s.textContent='Zurückgesetzt. Das Gateway öffnet jetzt das WLAN „DGNWG02LM-…“, Passwort: gateway2setup.';else back(s,'Zurückgesetzt.')}catch(e){s.textContent='Fehler: '+why(e);lock(0)}};
+$('fw').onsubmit=e=>{e.preventDefault();cfg(new FormData(e.target));e.target.reset()};
+$('wpc').onclick=async()=>{if(await ask('Web-Passwort entfernen?','Danach kann jeder im WLAN das Gateway bedienen.','Entfernen'))cfg({web_pass_clear:1})};
+
+function lock(n){busy=n;for(const i of['pair','jreset','info','boot','other','fac','res'])$(i).disabled=!!n;$('sndup').disabled=!!n||!$('snd').files[0];$('jnup').disabled=!!n||!$('jn').files[0];$('fwup').disabled=!!n||!$('fwf').files[0]}
+addEventListener('beforeunload',e=>{if(busy)e.preventDefault()});
+$('pair').onclick=async()=>{if(!await ask('Kopplung starten?','Der Zigbee-Chip vergisst sein bisheriges Netz und sucht ein neues.','Kopplung starten'))return;
+let ok=0;zrun++;lock(1);$('pairst').textContent='Lösche altes Netz ...';try{$('pairst').textContent=await post('/jn5169/pair',null,40000)+'.';ok=1}catch(e){$('pairst').textContent='Fehler: '+why(e)}lock(0);if(ok)zwait()};
+$('jreset').onclick=async()=>{if(await act('/jn5169/reset'))zwait()};
+// ---- is the Zigbee chip in a network? It tells only when asked
+function zshow(){const t=!zn?'–':{joined:'mit dem Zigbee-Netz verbunden, Kanal '+zn.ch,search:'sucht ein offenes Zigbee-Netz',rejoin:'sucht sein Zigbee-Netz wieder',old:'Router läuft, meldet sein Netz aber nicht',none:'Router-Firmware antwortet nicht',busy:'beschäftigt'}[zn.net];put('s_jn',t,zn&&zn.net=='joined'?'good':'');put('znet',t,zn&&zn.net=='joined'?'good':'');
+const v=zn?zn.ver:'–';for(const i of['s_jv','zver'])put(i,v,/aktuell/.test(v)?'good':'')}
+async function zask(){if(busy)return'';const r=await req('/jn5169/net',{},5000);if(r.ok)zn=r.json();zshow();return zn?zn.net:''}
+async function zwait(){const s=$('pairst'),t0=Date.now(),n=++zrun;let miss=0;zn=null;
+for(;;){await wait(Date.now()-t0<6e5?3000:15000);if(n!=zrun)return;if(document.hidden)continue;let z='';try{z=await zask()}catch(e){}if(n!=zrun)return;
+if(z=='joined'){s.textContent='Fertig: Der Router ist mit dem Zigbee-Netz verbunden (Kanal '+zn.ch+').';return}
+miss=z=='none'?miss+1:0;if(z=='old'||miss>4){s.textContent='Der Router sucht ein offenes Netz. Ob er verbunden ist, siehst du in Zigbee2MQTT oder ZHA. Damit es auch hier steht, braucht der Zigbee-Chip die Router-Firmware ab Version 26.10.0.1.';return}
+if(z=='rejoin')s.textContent='Der Router sucht sein bisheriges Netz.';else if(z=='search')s.textContent=Date.now()-t0<3e5?'Der Router sucht ein offenes Zigbee-Netz ...':'Der Router hat noch kein offenes Netz gefunden und sucht weiter. Ist das Anlernen in Zigbee2MQTT oder ZHA eingeschaltet?'}}
+zask().then(z=>{if(z=='search'||z=='rejoin')zwait()}).catch(()=>{});setInterval(()=>{if(!busy&&!document.hidden)zask().catch(()=>{})},60000);
+$('info').onclick=async()=>{lock(1);$('jnst').textContent='Lese Chip ...';try{$('jnst').textContent=await post('/jn5169/info',null,30000)}catch(e){$('jnst').textContent='Fehler: '+why(e)}lock(0)};
+function pick(f,n,b){$(f).onchange=()=>{const x=$(f).files[0];$(n).textContent=x?x.name+' ('+Math.round(x.size/1024)+' KB)':'keine Datei gewählt';$(b).disabled=!x||!!busy}}
+pick('jn','jnname','jnup');pick('fwf','fwname','fwup');
+// looks into the file before anything is erased
+async function check(f,head,marks,what){if(f.size>1048576)throw Error('Die Datei ist zu groß. Es wurde nichts geändert.');const b=new Uint8Array(await f.arrayBuffer()),t=new TextDecoder('latin1').decode(b);
+if(head.some((x,i)=>b[i]!=x))throw Error('Das ist keine Firmware für den '+what+'. Es wurde nichts geändert.');
+if(!marks.some(m=>t.includes(m)))throw Error('Diese Firmware ist nicht für das Gateway DGNWG02LM. Es wurde nichts geändert.')}
+function send(u,f,p,s,first){return new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('POST',u);x.setRequestHeader('X-DGW','1');p.hidden=false;p.value=0;s.textContent=first;
+x.upload.onprogress=e=>{p.value=e.loaded*100/e.total;s.textContent=Math.round(p.value)+' % übertragen'};x.upload.onload=()=>{p.removeAttribute('value');s.textContent='Schreibe und prüfe ...'};
+x.onload=()=>{try{const j=JSON.parse(x.responseText);j.ok?ok(j.msg):no(Error(j.msg))}catch(e){no(Error('Antwort '+x.status))}};x.onerror=()=>no(Error('Verbindung abgebrochen'));x.send(f)})}
+// ---- own tones
+const bytes=t=>new TextEncoder().encode(t).length,sek=ms=>(ms/1000).toFixed(1).replace('.',',')+' s';
+async function loadTones(){const r=await req('/tones');if(!r.ok)return;tones=r.json();wt();const s=$('tone'),v=s.value,g=(l,a)=>{const o=document.createElement('optgroup');o.label=l;for(const[k,n]of a)o.append(new Option(n,k));if(a.length)s.append(o)};
+s.replaceChildren();g('Eigene',tones.own.map(o=>[o.name,o.name]));g('Eingebaut',tones.tones.map(o=>[o.key,o.name]));s.value=v||'alarm';if(!s.value)s.value='alarm';
+$('own').replaceChildren(...tones.own.map(o=>{const l=document.createElement('li'),n=document.createElement('span'),b=(t,c,f)=>{const x=document.createElement('button');x.className='b '+c;x.textContent=t;x.setAttribute('aria-label',o.name+' '+t.toLowerCase());x.onclick=f;return x};n.textContent=o.name+' ('+sek(o.ms)+')';
+l.append(n,b('Abspielen','',()=>play(o.name)),b('Löschen','d',async()=>{if(await ask('Ton löschen?','„'+o.name+'“ wird vom Gateway entfernt.','Löschen')){await act('/tone/delete?slot='+o.slot);loadTones()}}));return l}));
+$('own').hidden=!tones.own.length;$('ownp').textContent=tones.max?'Wähle eine Tondatei, zum Beispiel MP3 oder WAV. Dein Browser wandelt sie um, danach steht der Ton oben in der Liste und in Home Assistant. Platz ist für '+tones.slots+' Töne mit je bis zu '+Math.floor(tones.max/tones.rate)+' Sekunden, belegt: '+tones.own.length+'.':'Der Speicher für eigene Töne wurde nicht gefunden.';$('snd').disabled=!tones.max}
+loadTones().catch(()=>setTimeout(()=>loadTones().catch(()=>{}),4000));
+pick('snd','sndname','sndup');const sp=$('snd').onchange;$('snd').onchange=()=>{sp();const f=$('snd').files[0];if(!f)return;let n=f.name.replace(/\.[^.]*$/,'').replace(/[\x00-\x1f"\\]/g,'').replace(/_/g,' ').trim();while(bytes(n)>23)n=[...n].slice(0,-1).join('');$('sndn').value=n.trim();$('sndst').textContent=''};
+// any file the browser can play -> mono, 16 bit, rate of the gateway, full level
+async function convert(f){const C=window.OfflineAudioContext||window.webkitOfflineAudioContext,R=tones.rate;let a;
+try{a=await new C(1,1,44100).decodeAudioData(await f.arrayBuffer())}catch(e){throw Error('dein Browser kann diese Datei nicht lesen')}
+const n=Math.min(Math.ceil(a.duration*R),tones.max),c=new C(1,n,R),q=c.createBufferSource();q.buffer=a;q.connect(c.destination);q.start();
+const d=(await c.startRendering()).getChannelData(0);let m=0;for(const x of d)m=Math.max(m,Math.abs(x));if(m<.001)throw Error('die Datei enthält nur Stille');
+const o=new DataView(new ArrayBuffer(n*2)),cut=a.duration*R>tones.max+1,E=Math.min(n,R/50);for(let i=0;i<n;i++)o.setInt16(i*2,Math.round(d[i]/m*32767*(cut?Math.min(1,(n-i)/E):1)),true);return{data:new Blob([o]),cut}}
+$('sndup').onclick=async()=>{const s=$('sndst'),n=$('sndn').value.trim();const err=!n?'Bitte einen Namen eingeben.':bytes(n)>23?'Der Name ist zu lang.':/[\x00-\x1f"\\]/.test(n)?'Anführungszeichen und \\ gehen im Namen nicht.':tones.tones.some(t=>t.key==n||t.name==n)?'So heißt schon ein eingebauter Ton.':tones.own.length>=tones.slots&&!tones.own.some(o=>o.name==n)?'Alle Plätze sind belegt. Lösche zuerst einen Ton.':'';
+if(err){s.textContent=err;return}if(tones.own.some(o=>o.name==n)&&!await ask('Ton ersetzen?','„'+n+'“ gibt es schon.','Ersetzen'))return;
+lock(1);try{s.textContent='Wandle um ...';const x=await convert($('snd').files[0]);await send('/tone?name='+encodeURIComponent(n),x.data,$('sndp'),s,'Übertrage ...');await loadTones();$('tone').value=n;s.textContent='„'+n+'“ ist gespeichert.'+(x.cut?' Der Ton war zu lang und wurde gekürzt.':'')}catch(e){s.textContent='Fehler: '+why(e);loadTones().catch(()=>{})}$('sndp').hidden=true;lock(0)};
+$('jnup').onclick=async()=>{if(!await ask('Zigbee-Chip flashen?','Der bisherige Inhalt wird überschrieben. Trenne das Gateway währenddessen nicht vom Strom.','Flashen'))return;
+lock(1);try{await check($('jn').files[0],[15,3,0,11],['lumi.gw_router.'],'Zigbee-Chip');$('jnst').textContent=await send('/jn5169'+($('ee').checked?'?eeprom=1':''),$('jn').files[0],$('jnp'),$('jnst'),'Lösche Chip ...')}catch(e){$('jnst').textContent='Fehler: '+why(e)}$('jnp').hidden=true;lock(0);zwait()};
+// waits for the restart and loads the page again. Restarted = running shorter than the last known time says
+async function back(s,done,hint=''){const t0=Date.now(),up=st?st.uptime+(t0-stAt)/1000:1e9;await wait(4000);
+while(Date.now()-t0<150000){try{const r=await req('/status',{cache:'no-store'},5000),t=(Date.now()-t0)/1000;
+if(r.status==401||r.ok&&r.json().uptime<Math.min(up,1e8)+t-3&&r.json().uptime<t+5){if(r.ok)sessionStorage.dgw=done+' Version '+r.json().version+' läuft.';busy=0;location.reload();return}}catch(e){}
+s.textContent='Warte auf den Neustart, '+Math.round((Date.now()-t0)/1000)+' s ...';await wait(1500)}
+s.textContent='Das Gateway meldet sich nicht. Vielleicht hat es eine neue IP-Adresse.'+hint;lock(0)}
+if(sessionStorage.dgw){toast(sessionStorage.dgw);sessionStorage.removeItem('dgw')}
+$('fwup').onclick=async()=>{const s=$('fwst');lock(1);try{await check($('fwf').files[0],[77,82,86,76],['DGNWG02LM Firmware'],'WLAN-Chip');await send('/ota',$('fwf').files[0],$('fwp'),s,'Lösche Flash ...');$('fwp').hidden=true;s.textContent='Geschrieben und geprüft. Warte auf den Neustart ...';back(s,'Update fertig.',' Lass es nach einem Update mindestens 10 Minuten am Strom: Kommt die neue Firmware nicht ins WLAN, startet danach von selbst die vorherige. Lade diese Seite dann neu.')}catch(e){s.textContent='Fehler: '+why(e);$('fwp').hidden=true;lock(0)}};
+$('boot').onclick=async()=>{if(await ask('Gateway neu starten?','Licht, Ton und die Verbindung zu Home Assistant sind etwa eine halbe Minute weg.','Neu starten')){lock(1);if(await act('/reboot'))back($('devst'),'Neu gestartet.');else lock(0)}};
+$('other').onclick=async()=>{if(await ask('Andere Bank starten?','Das Gateway startet mit der Firmware aus der anderen Bank.','Umschalten')){lock(1);if(await act('/rollback'))back($('devst'),'Umgeschaltet.');else lock(0)}};
+$('diag').onclick=async()=>{try{const r=await req('/diag');if(!r.ok)throw Error('Antwort '+r.status);save('gateway-diagnose.txt',r.bytes,'text/plain');$('diagt').textContent=new TextDecoder().decode(r.bytes);$('diagt').hidden=false}catch(e){toast(why(e),1)}};
+</script>
+</body>
+</html>

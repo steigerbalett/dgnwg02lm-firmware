@@ -1,0 +1,678 @@
+/* MQTT client with Home Assistant discovery.
+ * Topics: dgw/<id>/...   Discovery: homeassistant/<component>/dgw_<id>/...
+ * Packet encoding by Eclipse Paho MQTTPacket (from the SDK).
+ */
+#include <string.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <lwip/sockets.h>
+#include <lwip/netdb.h>
+#include <MQTTPacket.h>
+#include "dgw.h"
+
+static int sock = -1;
+static volatile int connected;
+static os_mutex_t tx_mutex;
+static os_mutex_t pub_mutex;	/* shared topic[]/pl[] buffers */
+#define PUB_LOCK() os_mutex_get(&pub_mutex, OS_WAIT_FOREVER)
+#define PUB_UNLOCK() os_mutex_put(&pub_mutex)
+static unsigned char txbuf[1400];
+static unsigned char rxbuf[1024];
+static char topic[96], pl[1200];
+static unsigned short pkt_id = 1;
+
+int mqtt_connected(void)
+{
+	return connected;
+}
+
+static int sock_write(const unsigned char *b, int n)
+{
+	return net_send(sock, b, n, 10000);
+}
+
+static int sock_getfn(unsigned char *b, int n)
+{
+	int got = 0;
+
+	while (got < n) {
+		int r = lwip_recv(sock, b + got, n - got, 0);
+		if (r <= 0)
+			return -1;
+		got += r;
+	}
+	return got;
+}
+
+static int publish(const char *t, const char *payload, int retain)
+{
+	MQTTString ts = MQTTString_initializer;
+	int len, ret = -1;
+
+	os_mutex_get(&tx_mutex, OS_WAIT_FOREVER);
+	if (sock < 0) {
+		os_mutex_put(&tx_mutex);
+		return -1;
+	}
+	ts.cstring = (char *)t;
+	len = MQTTSerialize_publish(txbuf, sizeof(txbuf), 0, 0, retain, 0, ts,
+				    (unsigned char *)payload, strlen(payload));
+	if (len > 0)
+		ret = sock_write(txbuf, len);
+	os_mutex_put(&tx_mutex);
+	return ret;
+}
+
+static int pub_fmt(const char *t, int retain, const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	vsnprintf(pl, sizeof(pl), fmt, ap);
+	va_end(ap);
+	return publish(t, pl, retain);
+}
+
+#define T(...) (snprintf(topic, sizeof(topic), __VA_ARGS__), topic)
+
+static void dev_block(char *out, int len)
+{
+	snprintf(out, len,
+		 "\"avty_t\":\"dgw/%s/status\",\"dev\":{\"ids\":[\"dgw_%s\"],"
+		 "\"name\":\"Xiaomi Gateway 2\",\"mf\":\"" DGW_MAKER "\","
+		 "\"mdl\":\"DGNWG02LM\",\"sw\":\"" DGW_VERSION "\","
+		 "\"cu\":\"http://%s/\"}",
+		 dev_id, dev_id, dev_ip);
+}
+
+/* the siren with its tones, called with PUB_LOCK held */
+static void publish_siren(const char *dev)
+{
+	static char tones[TONES * 15 + SND_SLOTS * (SND_NAME + 3)];
+	int i, n = 0;
+
+	for (i = 0; i < TONES; i++)
+		n += snprintf(tones + n, sizeof(tones) - n, "%s\"%s\"",
+			      i ? "," : "", siren_tones[i].key);
+	for (i = 0; i < SND_SLOTS; i++)
+		if (own_tones[i].samples)
+			n += snprintf(tones + n, sizeof(tones) - n, ",\"%s\"",
+				      own_tones[i].name);
+	pub_fmt(T("homeassistant/siren/dgw_%s/siren/config", dev_id), 1,
+		"{\"name\":\"Sirene\",\"uniq_id\":\"dgw_%s_siren\","
+		"\"cmd_t\":\"dgw/%s/siren/set\",\"stat_t\":\"dgw/%s/siren/state\","
+		"\"available_tones\":[%s],\"support_duration\":true,"
+		"\"support_volume_set\":true,%s}",
+		dev_id, dev_id, dev_id, tones, dev);
+}
+
+/* switched off in Home Assistant until somebody wants them */
+static const struct { const char *key, *name, *more; } diag[] = {
+	{ "rssi", "WLAN-Signal", "\"dev_cla\":\"signal_strength\","
+	  "\"unit_of_meas\":\"dBm\",\"stat_cla\":\"measurement\"," },
+	{ "uptime", "Laufzeit", "\"dev_cla\":\"duration\","
+	  "\"unit_of_meas\":\"s\",\"stat_cla\":\"total_increasing\"," },
+	{ "losses", "WLAN-Abbr\303\274che", "\"ic\":\"mdi:wifi-alert\","
+	  "\"stat_cla\":\"total_increasing\"," },
+	{ "reason", "Letzter Neustart", "\"ic\":\"mdi:restart-alert\"," },
+	{ "zigbee", "Zigbee-Firmware", "\"ic\":\"mdi:zigbee\"," },
+	{ "channel", "Zigbee-Kanal", "\"ic\":\"mdi:zigbee\"," },
+};
+
+static unsigned zigbee;		/* what is sent of it */
+
+static void publish_diag(void)
+{
+	char r[8] = "null", c[8] = "null";
+	int v = wlan_rssi(), ch, net = jn_joined(&ch);
+
+	if (v)
+		snprintf(r, sizeof(r), "%d", v);
+	if (net > 0)
+		snprintf(c, sizeof(c), "%d", ch);
+	PUB_LOCK();
+	zigbee = jn_changes();
+	pub_fmt(T("dgw/%s/diag", dev_id), 0, "{\"rssi\":%s,\"uptime\":%lu,"
+		"\"losses\":%u,\"reason\":\"%s\",\"zigbee\":\"%s\","
+		"\"channel\":%s,\"net\":%s}", r,
+		(unsigned long)uptime_s(), wlan_losses(), start_reason(),
+		jn_version_text(), c,
+		net < 0 ? "null" : net ? "\"ON\"" : "\"OFF\"");
+	PUB_UNLOCK();
+}
+
+/* only there with an address for updates, called with PUB_LOCK held */
+static const char *const upd_key[UPD_N] = { "firmware", "zigbee" };
+static const char *const upd_name[UPD_N] = { "Firmware", "Zigbee-Firmware" };
+static const char *const upd_topic[UPD_N] = { "update", "update_zigbee" };
+
+static void publish_update_entity(const char *dev)
+{
+	int i;
+
+	for (i = 0; i < UPD_N; i++) {
+		T("homeassistant/update/dgw_%s/%s/config", dev_id, upd_key[i]);
+		if (!update_url(i)[0]) {
+			publish(topic, "", 1);
+			continue;
+		}
+		pub_fmt(topic, 1, "{\"name\":\"%s\","
+			"\"uniq_id\":\"dgw_%s_%s%s\","
+			"\"dev_cla\":\"firmware\",\"ent_cat\":\"config\","
+			"\"stat_t\":\"dgw/%s/%s\",\"cmd_t\":\"dgw/%s/cmd\","
+			"\"pl_inst\":\"%s\",%s}", upd_name[i], dev_id,
+			i == UPD_ZIGBEE ? "update_" : "", upd_key[i], dev_id,
+			upd_topic[i], dev_id, upd_topic[i], dev);
+	}
+}
+
+void mqtt_tones_changed(void)
+{
+	static char dev[300];
+
+	if (!connected)
+		return;
+	PUB_LOCK();
+	dev_block(dev, sizeof(dev));
+	publish_siren(dev);
+	publish_update_entity(dev);
+	PUB_UNLOCK();
+}
+
+static void publish_discovery(void)
+{
+	static char dev[300];
+	char fx[140] = "";
+	int i;
+
+	PUB_LOCK();
+	dev_block(dev, sizeof(dev));
+	for (i = 0; led_effects[i].name; i++) {
+		strcat(fx, i ? ",\"" : "\"");
+		strcat(fx, led_effects[i].name);
+		strcat(fx, "\"");
+	}
+	strcat(fx, ",\"" LED_RAINBOW_NAME "\"");
+	pub_fmt(T("homeassistant/light/dgw_%s/light/config", dev_id), 1,
+		"{\"name\":\"Licht\",\"uniq_id\":\"dgw_%s_light\",\"schema\":\"json\","
+		"\"cmd_t\":\"dgw/%s/light/set\",\"stat_t\":\"dgw/%s/light/state\","
+		"\"brightness\":true,\"supported_color_modes\":[\"rgb\"],"
+		"\"effect\":true,\"effect_list\":[%s],%s}",
+		dev_id, dev_id, dev_id, fx, dev);
+	publish_siren(dev);
+	pub_fmt(T("homeassistant/sensor/dgw_%s/lux/config", dev_id), 1,
+		"{\"name\":\"Helligkeit\",\"uniq_id\":\"dgw_%s_lux\","
+		"\"dev_cla\":\"illuminance\",\"unit_of_meas\":\"lx\","
+		"\"stat_cla\":\"measurement\",\"stat_t\":\"dgw/%s/lux\",%s}",
+		dev_id, dev_id, dev);
+	pub_fmt(T("homeassistant/event/dgw_%s/button/config", dev_id), 1,
+		"{\"name\":\"Taster\",\"uniq_id\":\"dgw_%s_button\","
+		"\"dev_cla\":\"button\",\"evt_typ\":[\"single\",\"double\",\"long\"],"
+		"\"stat_t\":\"dgw/%s/button\",%s}",
+		dev_id, dev_id, dev);
+	pub_fmt(T("homeassistant/button/dgw_%s/restart/config", dev_id), 1,
+		"{\"name\":\"Neustart\",\"uniq_id\":\"dgw_%s_restart\","
+		"\"dev_cla\":\"restart\",\"ent_cat\":\"config\","
+		"\"cmd_t\":\"dgw/%s/cmd\",\"pl_prs\":\"restart\",%s}",
+		dev_id, dev_id, dev);
+	pub_fmt(T("homeassistant/number/dgw_%s/volume/config", dev_id), 1,
+		"{\"name\":\"Lautstaerke\",\"uniq_id\":\"dgw_%s_volume\","
+		"\"ent_cat\":\"config\",\"min\":0,\"max\":100,\"unit_of_meas\":\"%%\","
+		"\"cmd_t\":\"dgw/%s/volume/set\",\"stat_t\":\"dgw/%s/volume\",%s}",
+		dev_id, dev_id, dev_id, dev);
+	for (i = 0; i < (int)(sizeof(diag) / sizeof(diag[0])); i++)
+		pub_fmt(T("homeassistant/sensor/dgw_%s/%s/config", dev_id,
+			  diag[i].key), 1,
+			"{\"name\":\"%s\",\"uniq_id\":\"dgw_%s_%s\","
+			"\"en\":false,\"ent_cat\":\"diagnostic\",%s"
+			"\"stat_t\":\"dgw/%s/diag\","
+			"\"val_tpl\":\"{{value_json.%s}}\",%s}",
+			diag[i].name, dev_id, diag[i].key,
+			diag[i].more, dev_id,
+			diag[i].key, dev);
+	pub_fmt(T("homeassistant/binary_sensor/dgw_%s/zigbee/config", dev_id),
+		1, "{\"name\":\"Zigbee-Netz\",\"uniq_id\":\"dgw_%s_zigbee_net\","
+		"\"en\":false,\"ent_cat\":\"diagnostic\","
+		"\"dev_cla\":\"connectivity\",\"stat_t\":\"dgw/%s/diag\","
+		"\"val_tpl\":\"{{value_json.net}}\",%s}", dev_id, dev_id, dev);
+	publish_update_entity(dev);
+	PUB_UNLOCK();
+}
+
+void mqtt_publish_state(void)
+{
+	int i;
+
+	if (!connected)
+		return;
+	PUB_LOCK();
+	pub_fmt(T("dgw/%s/light/state", dev_id), 1,
+		"{\"state\":\"%s\",\"brightness\":%d,\"color_mode\":\"rgb\","
+		"\"color\":{\"r\":%d,\"g\":%d,\"b\":%d},\"effect\":\"%s\"}",
+		led_state.on ? "ON" : "OFF", led_state.bri, led_state.r,
+		led_state.g, led_state.b, led_state.rainbow ? LED_RAINBOW_NAME :
+		led_effects[led_state.fx].name);
+	publish(T("dgw/%s/siren/state", dev_id), siren_active() ? "ON" : "OFF", 1);
+	pub_fmt(T("dgw/%s/volume", dev_id), 1, "%d", cfg.volume);
+	if (lux_value >= 0)
+		pub_fmt(T("dgw/%s/lux", dev_id), 0, "%d", lux_value);
+	for (i = 0; i < UPD_N; i++) {
+		char p[8] = "null";
+		int pct = update_percent(i);
+
+		if (!update_url(i)[0] || !update_installed(i)[0])
+			continue;
+		if (pct >= 0)
+			snprintf(p, sizeof(p), "%d", pct);
+		pub_fmt(T("dgw/%s/%s", dev_id, upd_topic[i]), 1,
+			"{\"installed_version\":\"%s\","
+			"\"latest_version\":\"%s\",\"title\":\"%s\","
+			"\"in_progress\":%s,\"update_percentage\":%s}",
+			update_installed(i), update_latest(i),
+			i == UPD_GW ? "Gateway-Firmware" : "Zigbee-Firmware",
+			pct >= 0 ? "true" : "false", p);
+	}
+	PUB_UNLOCK();
+}
+
+void mqtt_button(const char *type)
+{
+	if (connected) {
+		PUB_LOCK();
+		pub_fmt(T("dgw/%s/button", dev_id), 0, "{\"event_type\":\"%s\"}",
+			type);
+		PUB_UNLOCK();
+	}
+}
+
+/* An empty retained message removes an entity. Used before the change to the
+ * direct connection, otherwise everything would be there twice. */
+void mqtt_forget(void)
+{
+	static const char *const t[] = {
+		"light", "light", "siren", "siren", "sensor", "lux",
+		"event", "button", "button", "restart", "number", "volume",
+		"sensor", "rssi", "sensor", "uptime", "sensor", "losses",
+		"sensor", "reason", "sensor", "zigbee", "sensor", "channel",
+		"binary_sensor", "zigbee", "update", "firmware",
+		"update", "zigbee" };
+	unsigned i;
+
+	if (!connected)
+		return;
+	PUB_LOCK();
+	for (i = 0; i < sizeof(t) / sizeof(t[0]); i += 2)
+		publish(T("homeassistant/%s/dgw_%s/%s/config", t[i], dev_id,
+			  t[i + 1]), "", 1);
+	publish(T("dgw/%s/light/state", dev_id), "", 1);
+	publish(T("dgw/%s/siren/state", dev_id), "", 1);
+	publish(T("dgw/%s/volume", dev_id), "", 1);
+	publish(T("dgw/%s/update", dev_id), "", 1);
+	PUB_UNLOCK();
+}
+
+/* volume_level 0..1 (float) -> 0..100 */
+static int parse_level(const char *js, const char *key, int *out)
+{
+	const char *p = strstr(js, key);
+	int v = 0, d = 0;
+
+	if (!p)
+		return -1;
+	p = strchr(p, ':');
+	if (!p)
+		return -1;
+	p++;
+	while (*p == ' ')
+		p++;
+	if (*p == '1') {
+		*out = 100;
+		return 0;
+	}
+	if (*p != '0')
+		return -1;
+	p++;
+	if (*p == '.') {
+		p++;
+		while (*p >= '0' && *p <= '9' && d < 2) {
+			v = v * 10 + (*p - '0');
+			d++;
+			p++;
+		}
+		if (d == 1)
+			v *= 10;
+	}
+	*out = v;
+	return 0;
+}
+
+static void handle_light(char *msg)
+{
+	char st[8], fx[24];
+	int v;
+	const char *c;
+
+	if (json_get_str(msg, "state", st, sizeof(st)) > 0)
+		led_state.on = !strcmp(st, "ON");
+	if (json_get_int(msg, "brightness", &v) == 0)
+		led_state.bri = v < 0 ? 0 : (v > 255 ? 255 : v);
+	c = json_get_obj(msg, "color");
+	if (c) {
+		led_state.rainbow = 0;
+		if (json_get_int(c, "r", &v) == 0)
+			led_state.r = v & 0xff;
+		if (json_get_int(c, "g", &v) == 0)
+			led_state.g = v & 0xff;
+		if (json_get_int(c, "b", &v) == 0)
+			led_state.b = v & 0xff;
+	}
+	if (json_get_str(msg, "effect", fx, sizeof(fx)) > 0) {
+		if (!strcmp(fx, LED_RAINBOW_NAME)) {
+			led_state.rainbow = 1;
+			led_state.fx = 0;
+		} else if ((v = led_effect_find(fx)) >= 0) {
+			led_state.rainbow = 0;
+			led_state.fx = v;
+		}
+	}
+	led_apply();
+}
+
+static void handle_siren(char *msg)
+{
+	char st[8] = "", tone[SND_NAME] = "";
+	int dur = 0, vol = -1;
+
+	if (!strcmp(msg, "ON") || !strcmp(msg, "OFF")) {
+		strcpy(st, msg);
+	} else {
+		json_get_str(msg, "state", st, sizeof(st));
+		json_get_str(msg, "tone", tone, sizeof(tone));
+		json_get_int(msg, "duration", &dur);
+		parse_level(msg, "\"volume_level\"", &vol);
+	}
+	if (!strcmp(st, "OFF")) {
+		siren_stop();
+	} else if (!strcmp(st, "ON") || st[0] == 0) {
+		siren_start(tone[0] ? tone : "alarm", dur, vol);
+	}
+}
+
+/* {"farbe":"rot","effekt":"Blinken","dauer":10,"helligkeit":100} */
+static void handle_signal(char *msg)
+{
+	char color[24] = "", fx[24] = "";
+	int sec = 0, bri = -1;
+
+	json_get_str(msg, "farbe", color, sizeof(color));
+	json_get_str(msg, "effekt", fx, sizeof(fx));
+	json_get_int(msg, "dauer", &sec);
+	json_get_int(msg, "helligkeit", &bri);
+	if (led_signal(color, fx, sec, bri) < 0)
+		wmprintf("[mqtt] Farbe oder Effekt unbekannt\r\n");
+}
+
+static void on_message(char *t, char *msg)
+{
+	char base[32];
+	int n = snprintf(base, sizeof(base), "dgw/%s/", dev_id);
+
+	if (!strcmp(t, "homeassistant/status")) {
+		if (!strcmp(msg, "online")) {
+			publish_discovery();
+			mqtt_publish_state();
+		}
+		return;
+	}
+	if (strncmp(t, base, n))
+		return;
+	t += n;
+	if (!strcmp(t, "light/set")) {
+		handle_light(msg);
+	} else if (!strcmp(t, "signal")) {
+		handle_signal(msg);
+		return;
+	} else if (!strcmp(t, "siren/set")) {
+		handle_siren(msg);
+	} else if (!strcmp(t, "volume/set")) {
+		int v = atoi(msg);
+		if (v >= 0 && v <= 100)
+			cfg_set_volume(v);
+	} else if (!strcmp(t, "cmd")) {
+		if (!strcmp(msg, "restart")) {
+			restart_note(WHY_BUTTON);
+			reboot_later(500);
+		} else if (!strcmp(msg, "update")) {
+			update_install(UPD_GW);
+		} else if (!strcmp(msg, "update_zigbee")) {
+			update_install(UPD_ZIGBEE);
+		} else if (!strcmp(msg, "jn_reset")) {
+			static char m[80];
+
+			jn_restart(m, sizeof(m));	/* not while it is flashed */
+		}
+		return;
+	} else {
+		return;
+	}
+	mqtt_publish_state();
+}
+
+static int resolve(const char *host, struct sockaddr_in *sa)
+{
+	struct hostent *he;
+
+	memset(sa, 0, sizeof(*sa));
+	sa->sin_family = AF_INET;
+	sa->sin_port = htons(cfg.mqtt_port);
+	if (inet_aton(host, &sa->sin_addr))
+		return 0;
+	he = lwip_gethostbyname(host);
+	if (!he || !he->h_addr_list[0])
+		return -1;
+	memcpy(&sa->sin_addr, he->h_addr_list[0], 4);
+	return 0;
+}
+
+static int do_connect(void)
+{
+	struct sockaddr_in sa;
+	MQTTPacket_connectData cd = MQTTPacket_connectData_initializer;
+	char cid[24], will_t[40];
+	unsigned char sp, rc;
+	int len;
+	int tmo = 10000;	/* lwIP 1.4: SO_RCVTIMEO is an int in ms */
+
+	if (resolve(cfg.mqtt_host, &sa) < 0) {
+		wmprintf("[mqtt] %s nicht aufloesbar\r\n", cfg.mqtt_host);
+		return -1;
+	}
+	sock = lwip_socket(AF_INET, SOCK_STREAM, 0);
+	if (sock < 0)
+		return -1;
+	lwip_setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tmo, sizeof(tmo));
+	if (lwip_connect(sock, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
+		wmprintf("[mqtt] Verbindung zu %s:%d fehlgeschlagen\r\n",
+			 cfg.mqtt_host, cfg.mqtt_port);
+		goto fail;
+	}
+	snprintf(cid, sizeof(cid), "dgw_%s", dev_id);
+	snprintf(will_t, sizeof(will_t), "dgw/%s/status", dev_id);
+	cd.MQTTVersion = 4;
+	cd.clientID.cstring = cid;
+	cd.keepAliveInterval = 60;
+	cd.cleansession = 1;
+	cd.willFlag = 1;
+	cd.will.topicName.cstring = will_t;
+	cd.will.message.cstring = "offline";
+	cd.will.retained = 1;
+	if (cfg.mqtt_user[0]) {
+		cd.username.cstring = cfg.mqtt_user;
+		cd.password.cstring = cfg.mqtt_pass;
+	}
+	len = MQTTSerialize_connect(txbuf, sizeof(txbuf), &cd);
+	if (len <= 0 || sock_write(txbuf, len) < 0)
+		goto fail;
+	if (MQTTPacket_read(rxbuf, sizeof(rxbuf), sock_getfn) != CONNACK ||
+	    MQTTDeserialize_connack(&sp, &rc, rxbuf, sizeof(rxbuf)) != 1 ||
+	    rc != 0) {
+		wmprintf("[mqtt] Anmeldung abgelehnt (rc %d)\r\n", rc);
+		goto fail;
+	}
+	{
+		static char t1[40], t2[40], t3[40], t4[40], t5[40];
+		MQTTString f[6] = { MQTTString_initializer, MQTTString_initializer,
+				    MQTTString_initializer, MQTTString_initializer,
+				    MQTTString_initializer, MQTTString_initializer };
+		int q[6] = { 0, 0, 0, 0, 0, 0 };
+		snprintf(t1, sizeof(t1), "dgw/%s/light/set", dev_id);
+		snprintf(t2, sizeof(t2), "dgw/%s/siren/set", dev_id);
+		snprintf(t3, sizeof(t3), "dgw/%s/cmd", dev_id);
+		snprintf(t4, sizeof(t4), "dgw/%s/volume/set", dev_id);
+		f[0].cstring = t1;
+		f[1].cstring = t2;
+		f[2].cstring = t3;
+		f[3].cstring = t4;
+		f[4].cstring = "homeassistant/status";
+		snprintf(t5, sizeof(t5), "dgw/%s/signal", dev_id);
+		f[5].cstring = t5;
+		len = MQTTSerialize_subscribe(txbuf, sizeof(txbuf), 0, pkt_id++,
+					      6, f, q);
+		if (len <= 0 || sock_write(txbuf, len) < 0)
+			goto fail;
+	}
+	update_peer(sa.sin_addr.s_addr);
+	connected = 1;
+	wmprintf("[mqtt] verbunden mit %s:%d\r\n", cfg.mqtt_host, cfg.mqtt_port);
+	PUB_LOCK();
+	publish(T("dgw/%s/status", dev_id), "online", 1);
+	PUB_UNLOCK();
+	publish_discovery();
+	mqtt_publish_state();
+	publish_diag();
+	return 0;
+fail:
+	lwip_close(sock);
+	sock = -1;
+	return -1;
+}
+
+static os_thread_t mqtt_thread;
+static os_thread_stack_define(mqtt_stack, 4096);
+
+static void mqtt_main(os_thread_arg_t arg)
+{
+	uint32_t last_ping = 0, last_lux = 0, last_diag, last_rx, now;
+	int last_lux_val = -1, backoff = 5;
+
+	while (1) {
+		if (!dev_ip[0] || !cfg.mqtt_host[0]) {
+			os_thread_sleep(os_msec_to_ticks(2000));
+			continue;
+		}
+		if (do_connect() < 0) {
+			os_thread_sleep(os_msec_to_ticks(backoff * 1000));
+			if (backoff < 60)
+				backoff *= 2;
+			continue;
+		}
+		backoff = 5;
+		last_ping = last_lux = last_diag = last_rx =
+			os_ticks_to_msec(os_ticks_get());
+		while (connected) {
+			fd_set rs;
+			struct timeval tv = { 1, 0 };
+			FD_ZERO(&rs);
+			FD_SET(sock, &rs);
+			int r = lwip_select(sock + 1, &rs, NULL, NULL, &tv);
+			now = os_ticks_to_msec(os_ticks_get());
+			if (r > 0) {
+				int type = MQTTPacket_read(rxbuf, sizeof(rxbuf),
+							   sock_getfn);
+				if (type < 0) {
+					wmprintf("[mqtt] Verbindung verloren\r\n");
+					break;
+				}
+				last_rx = now;
+				if (type == PUBLISH) {
+					unsigned char dup, ret;
+					int qos, plen;
+					unsigned short id;
+					MQTTString tn;
+					unsigned char *payload;
+					static char tbuf[96], mbuf[512];
+					if (MQTTDeserialize_publish(&dup, &qos, &ret, &id,
+								    &tn, &payload, &plen,
+								    rxbuf,
+								    sizeof(rxbuf)) == 1) {
+						int tl = tn.lenstring.len;
+						if (tl >= (int)sizeof(tbuf))
+							tl = sizeof(tbuf) - 1;
+						memcpy(tbuf, tn.lenstring.data, tl);
+						tbuf[tl] = 0;
+						if (plen >= (int)sizeof(mbuf))
+							plen = sizeof(mbuf) - 1;
+						memcpy(mbuf, payload, plen);
+						mbuf[plen] = 0;
+						on_message(tbuf, mbuf);
+					}
+				}
+			} else if (r < 0) {
+				break;
+			}
+			/* the broker has to answer our ping */
+			if (now - last_rx > 100000) {
+				wmprintf("[mqtt] Broker antwortet nicht\r\n");
+				break;
+			}
+			if (now - last_ping > 30000) {
+				int len;
+				os_mutex_get(&tx_mutex, OS_WAIT_FOREVER);
+				len = MQTTSerialize_pingreq(txbuf, sizeof(txbuf));
+				r = sock_write(txbuf, len);
+				os_mutex_put(&tx_mutex);
+				if (r < 0)
+					break;
+				last_ping = now;
+			}
+			if (now - last_diag > 60000 ||
+			    zigbee != jn_changes()) {
+				if (zigbee != jn_changes())
+					mqtt_publish_state();
+				publish_diag();
+				last_diag = now;
+			}
+			if (lux_value >= 0 &&
+			    (now - last_lux > 60000 ||
+			     (now - last_lux > 5000 &&
+			      abs(lux_value - last_lux_val) > 5 + last_lux_val / 10))) {
+				PUB_LOCK();
+				pub_fmt(T("dgw/%s/lux", dev_id), 0, "%d", lux_value);
+				PUB_UNLOCK();
+				last_lux_val = lux_value;
+				last_lux = now;
+			}
+		}
+		os_mutex_get(&tx_mutex, OS_WAIT_FOREVER);
+		connected = 0;
+		lwip_close(sock);
+		sock = -1;
+		os_mutex_put(&tx_mutex);
+		os_thread_sleep(os_msec_to_ticks(3000));
+	}
+}
+
+void mqtt_start(void)
+{
+	static int started;
+
+	if (started)
+		return;
+	started = 1;
+	if (os_mutex_create(&tx_mutex, "mqtt", OS_MUTEX_INHERIT) != WM_SUCCESS ||
+	    os_mutex_create(&pub_mutex, "mqttpub", OS_MUTEX_INHERIT) != WM_SUCCESS)
+		return;
+	os_thread_create(&mqtt_thread, "mqtt", mqtt_main, NULL, &mqtt_stack,
+			 OS_PRIO_2);
+}

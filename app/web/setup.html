@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gateway einrichten</title>
+<style>
+:root{color-scheme:light dark;--bg:#e9edec;--card:#fbfcfc;--ink:#15201e;--soft:#566561;--line:#c4cecb;--field:#fff;--acc:#0a6a5c;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1514;--card:#18211f;--ink:#e6eeec;--soft:#9badaa;--line:#465552;--field:#101716;--acc:#5fd0bb;--on:#06251f}}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+form{max-width:440px;margin:0 auto;background:var(--card);border-radius:14px;padding:22px}
+h1{font-size:22px;line-height:1.25;margin:0 0 6px}p{margin:0 0 16px;color:var(--soft)}
+label{display:block;margin-bottom:14px;font-weight:550}
+input,select{display:block;font:inherit;width:100%;min-height:44px;margin-top:4px;padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:var(--field);color:var(--ink)}
+button{font:inherit;font-weight:600;min-height:44px;padding:9px 20px;border:0;border-radius:9px;background:var(--acc);color:var(--on)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#msg{margin:14px 0 0}
+</style>
+</head>
+<body>
+<form id="f">
+<h1>Gateway mit dem WLAN verbinden</h1>
+<p>Nur 2,4-GHz-Netze. Danach startet das Gateway neu.</p>
+<label>WLAN-Name<input id="ssid" list="nets" maxlength="32" required></label>
+<datalist id="nets"></datalist>
+<label>Sicherheit<select id="sec"><option value="4">WPA2</option><option value="5">WPA/WPA2</option><option value="3">WPA</option><option value="0">offen</option></select></label>
+<label>Passwort<input id="key" type="password" maxlength="63"></label>
+<button>Verbinden</button>
+<p id="msg" role="status"></p>
+</form>
+<script>
+const $=i=>document.getElementById(i),sec={};
+fetch('/sys/scan').then(r=>r.json()).then(j=>{for(const n of j.networks||[]){const s=Array.isArray(n)?n[0]:n.ssid,t=Array.isArray(n)?n[2]:n.security;if(!s)continue;sec[s]=t;const o=document.createElement('option');o.value=s;$('nets').appendChild(o)}}).catch(()=>{});
+$('ssid').onchange=()=>{const t=sec[$('ssid').value];if(t!==undefined)$('sec').value=t};
+$('f').onsubmit=e=>{e.preventDefault();const d={ssid:$('ssid').value,security:+$('sec').value,ip:1};if(d.security)d.key=$('key').value;
+$('msg').textContent='Sende ...';
+fetch('/sys/network',{method:'POST',body:JSON.stringify(d)}).then(r=>r.text()).then(()=>{$('msg').textContent='Gespeichert. Das Gateway verbindet sich mit dem WLAN und startet neu. Die neue IP-Adresse steht danach in deinem Router.'}).catch(x=>$('msg').textContent='Fehler: '+x)};
+</script>
+</body>
+</html>

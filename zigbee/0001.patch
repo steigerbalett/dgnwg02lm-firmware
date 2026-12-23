@@ -1,0 +1,151 @@
+From cc8ec2e085c6893dfe4d40ddd337cd31d2c6be76 Mon Sep 17 00:00:00 2001
+From: steigerbalett <steigerbalett@users.noreply.github.com>
+Date: Sun, 13 Dec 2026 18:56:40 +0000
+Subject: [PATCH] Add DGNWG02LM (Xiaomi Gateway 2 CN) board
+
+UART0 of the JN5169 in the DGNWG02LM is wired to the Marvell 88MW30x
+Wi-Fi MCU. With the Marvell chip on stock firmware, its serial frames
+could reset the router or erase its PDM, so serial commands are off by
+default on this board (SERIAL_COMMANDS=0). TX power is +10 dBm as on
+DGNWG05LM. The router reports the DGNWG05LM model ID so Zigbee2MQTT and
+ZHA recognise it without an external converter.
+---
+ README.md             |  5 +++--
+ makefile              | 17 +++++++++++++++--
+ src/app_main.c        |  2 ++
+ src/app_router_node.c |  3 ++-
+ src/app_start.c       |  2 ++
+ src/zcl_options.h     |  6 ++++++
+ 6 files changed, 30 insertions(+), 5 deletions(-)
+
+diff --git a/README.md b/README.md
+index cf4ee56..5376fad 100644
+--- a/README.md
++++ b/README.md
+@@ -9,6 +9,7 @@ These instructions assume **OpenWrt** is already installed on the gateway. If no
+ | Device | Firmware file |
+ |---|---|
+ | Xiaomi DGNWG05LM | `LumiRouter-DGNWG05LM.bin` |
++| Xiaomi DGNWG02LM | `LumiRouter-DGNWG02LM.bin` (flash via external UART programmer, serial commands disabled) |
+ | Aqara ZHWG11LM | `LumiRouter-ZHWG11LM.bin` |
+ 
+ **Web interface**
+@@ -93,8 +94,8 @@ make install
+ 
+ ### Build
+ 
+-Build the firmware with `BOARD=DGNWG05LM` for Xiaomi or
+-`BOARD=ZHWG11LM` for Aqara:
++Build the firmware with `BOARD=DGNWG05LM` for Xiaomi, `BOARD=DGNWG02LM` for the
++Xiaomi Gateway 2 CN or `BOARD=ZHWG11LM` for Aqara:
+ 
+ ```shell
+ make BOARD=DGNWG05LM
+diff --git a/makefile b/makefile
+index 60c0b34..62a0e6c 100644
+--- a/makefile
++++ b/makefile
+@@ -3,11 +3,22 @@
+ # Application target name
+ TARGET = LumiRouter
+ 
+-# Target board: DGNWG05LM (Xiaomi) or ZHWG11LM (Aqara).
++# Target board: DGNWG05LM (Xiaomi), DGNWG02LM (Xiaomi Gateway 2 CN) or ZHWG11LM (Aqara).
+ # Objects are shared in build/: run make clean before switching boards.
+ BOARD ?=
+ CFLAGS += -DBOARD_$(BOARD)
+ 
++# Serial commands (jntool reset / erase PDM) on UART0.
++# On DGNWG02LM, UART0 is wired to the Marvell Wi-Fi MCU running stock firmware,
++# whose own serial frames must not reset or erase the router, so they are
++# disabled there by default.
++ifeq ($(BOARD), DGNWG02LM)
++SERIAL_COMMANDS ?= 0
++else
++SERIAL_COMMANDS ?= 1
++endif
++CFLAGS += -DSERIAL_COMMANDS=$(SERIAL_COMMANDS)
++
+ # Application version
+ VERSION_STRING ?= 26.10.0
+ CFLAGS         += -DVERSION_STRING=\"$(VERSION_STRING)\"
+@@ -191,10 +202,12 @@ $(APP_BLD_DIR)/$(GENERATED_FILE_NAME).bin: $(APP_BLD_DIR)/$(GENERATED_FILE_NAME)
+ pre-build:
+ ifeq ($(BOARD), DGNWG05LM)
+ 	$(info Target board: Xiaomi DGNWG05LM)
++else ifeq ($(BOARD), DGNWG02LM)
++	$(info Target board: Xiaomi DGNWG02LM)
+ else ifeq ($(BOARD), ZHWG11LM)
+ 	$(info Target board: Aqara ZHWG11LM)
+ else
+-	$(error Use make BOARD=DGNWG05LM or make BOARD=ZHWG11LM)
++	$(error Use make BOARD=DGNWG05LM, make BOARD=DGNWG02LM or make BOARD=ZHWG11LM)
+ endif
+ ifeq ($(wildcard $(SDK_BASE_DIR)/Stack), )
+ 	$(error Please check sdk directory)
+diff --git a/src/app_main.c b/src/app_main.c
+index cba052a..32d2c39 100644
+--- a/src/app_main.c
++++ b/src/app_main.c
+@@ -64,8 +64,10 @@ PUBLIC void APP_vMainLoop(void)
+         /* Dispatches expired software-timer callbacks */
+         ZTIMER_vTask();
+ 
++#if SERIAL_COMMANDS
+         /* Processes serial Rx message queue */
+         APP_vProcessSerialRx();
++#endif
+ 
+         /* Reload the watchdog after one complete pass of cooperative processing.
+          * If this loop stops making progress, the watchdog resets the device. */
+diff --git a/src/app_router_node.c b/src/app_router_node.c
+index 66eb99e..3347a84 100644
+--- a/src/app_router_node.c
++++ b/src/app_router_node.c
+@@ -100,9 +100,10 @@ PUBLIC void APP_vInitialiseRouter(void)
+         DBG_vPrintf(TRACE_APP, "ZPS: Initialisation failed status=%02x\n", eZpsStatus);
+     }
+ 
+-#ifdef BOARD_DGNWG05LM
++#if defined(BOARD_DGNWG05LM) || defined(BOARD_DGNWG02LM)
+     /* Set TX power to +10 dBm, the maximum supported by JN5169,
+      * as used by the original Zigbee module firmware in the Xiaomi DGNWG05LM gateway.
++     * DGNWG02LM is assumed to have no external FEM on the JN5169, so the same limit applies.
+      * Apply after stack initialisation, which resets the MAC and PHY. */
+     eAppApiPlmeSet(PHY_PIB_ATTR_TX_POWER, 10);
+ #endif
+diff --git a/src/app_start.c b/src/app_start.c
+index 09be4af..c54bdfd 100644
+--- a/src/app_start.c
++++ b/src/app_start.c
+@@ -92,8 +92,10 @@ PRIVATE void APP_vInitialise(void)
+     /* Initialise the Persistent Data Manager. */
+     APP_PDM_bInitialise();
+ 
++#if SERIAL_COMMANDS
+     /* Initialise the UART peripheral */
+     UART_vInit();
++#endif
+ 
+ #if TRACE_APP
+     /* Register a callback function for extended error handling */
+diff --git a/src/zcl_options.h b/src/zcl_options.h
+index c7f7cfd..07529b5 100644
+--- a/src/zcl_options.h
++++ b/src/zcl_options.h
+@@ -68,6 +68,12 @@ enum {
+ #define BAS_MODEL_ID_STRING "openlumi.gw_router.dgnwg05lm"
+ #endif
+ 
++#ifdef BOARD_DGNWG02LM
++/* Reuse the DGNWG05LM model ID: same chip and firmware features, so Zigbee2MQTT
++ * and ZHA recognise the router without an external converter. */
++#define BAS_MODEL_ID_STRING "openlumi.gw_router.dgnwg05lm"
++#endif
++
+ #ifdef BOARD_ZHWG11LM
+ #define BAS_MODEL_ID_STRING "openlumi.gw_router.zhwg11lm"
+ #endif
+-- 
+2.43.0
+

@@ -1,0 +1,65 @@
+Lizenz der fertigen Firmware (dgw.bin, dgw-initial.bin)
+====================================================
+
+Kurz auf Deutsch (rechtlich gilt der englische Text darunter): Du darfst die fertige
+Firmware kostenlos benutzen und unveraendert weitergeben, immer zusammen mit dieser Datei
+und nur fuer Geraete mit dem passenden Marvell-Chip. Teile der Firmware gehoeren Marvell;
+sie duerfen nicht herausgeloest, veraendert oder zerlegt werden. Der eigene Quelltext des
+Projekts steht unter der Apache-Lizenz 2.0, dafuer gelten diese Einschraenkungen nicht.
+Die Quelle https://github.com/steigerbalett muss immer genannt bleiben. Keine
+Gewaehrleistung.
+
+
+BINARY SOFTWARE LICENSE
+
+This license covers the firmware images dgw.bin and dgw-initial.bin for the DGNWG02LM gateway
+(the "Firmware"), distributed in binary form only. By installing, copying or distributing
+the Firmware you accept it.
+
+1. Parts. The Firmware contains
+   a) software of this project, Copyright 2026 steigerbalett. Its source code is available
+      separately at https://github.com/steigerbalett under the Apache License, Version 2.0
+      (http://www.apache.org/licenses/LICENSE-2.0).
+   b) software and firmware of Marvell International Ltd. and its suppliers, taken from the
+      SDK for the 88MW300/88MW320 (the "Marvell Parts"), Copyright (c) Marvell
+      International Ltd., all rights reserved. They are included under the "Marvell Use
+      License Agreement for public github".
+   c) open source software, listed with its licenses at the end of this file.
+
+2. Grant. You may, free of charge, use the Firmware and copy and distribute it in unmodified
+   binary form, provided that every copy is accompanied by and subject to this license. The
+   license is non-exclusive and, apart from passing on complete copies under these same
+   terms, neither transferable nor sublicensable.
+
+3. Restrictions. You must not, and must not allow others to,
+   a) use the Marvell Parts with anything other than a Marvell product (the 88MW300/88MW320
+      chip in the gateway),
+   b) distribute the Marvell Parts on their own or separated from the Firmware,
+   c) modify, adapt, decrypt, disassemble, decompile or reverse engineer the Marvell Parts,
+   d) make the Marvell Parts subject to the terms of an open source license,
+   e) remove or change copyright, patent, license or attribution notices, including the
+      reference to the source https://github.com/steigerbalett.
+   Rights that mandatory law gives you and that cannot be waived by contract remain
+   unaffected.
+
+4. Open source. Section 3 does not restrict the rights that the licenses of the parts under
+   1 a) and 1 c) give you in those parts. For these parts their own licenses prevail.
+
+5. Ownership. Marvell and its suppliers keep all right, title and interest in the Marvell
+   Parts. No rights in trademarks are granted. The Firmware is not a product of Marvell or
+   Xiaomi and is not supported or endorsed by them.
+
+6. No warranty. THE FIRMWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING WITHOUT LIMITATION THE WARRANTIES OF MERCHANTABILITY, ACCURACY, FITNESS
+   FOR A PARTICULAR PURPOSE, SATISFACTORY QUALITY AND NON-INFRINGEMENT.
+
+7. Liability. TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE AUTHORS OF THIS PROJECT,
+   MARVELL, ITS AFFILIATES AND THEIR SUPPLIERS ARE NOT LIABLE FOR ANY DIRECT, INDIRECT,
+   INCIDENTAL, SPECIAL, EXEMPLARY OR CONSEQUENTIAL DAMAGES ARISING OUT OF THE USE OF OR
+   INABILITY TO USE THE FIRMWARE, HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, EVEN IF
+   ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.
+
+8. Export. You must not export or transfer the Firmware in violation of applicable laws.
+
+9. Termination. This license ends when you violate it. You must then stop using and
+   distributing the Firmware and destroy your copies. Sections 3 and 5 to 8 survive.

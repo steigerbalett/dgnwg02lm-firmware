@@ -1,0 +1,45 @@
+{
+  "amazon-freertos": {
+    "wozu": "SDK von Marvell mit der Firmware des WLAN-Chips",
+    "repo": "https://github.com/aws/amazon-freertos",
+    "commit": "41244b002675843d44fc79c8752a87c344eaa855",
+    "nur": "vendors/marvell",
+    "laden": true
+  },
+  "FreeRTOS-Kernel": {
+    "wozu": "Betriebssystem. Das SDK passt nur zu 10.4.3, deshalb nur diese Reihe",
+    "repo": "https://github.com/FreeRTOS/FreeRTOS-Kernel",
+    "commit": "0437c8257aaeed4ecf0c50d2e1c7e8e48c4b799e",
+    "tag": "V10.4.3-LTS-Patch-3",
+    "tags": "V10\\.4\\.3-LTS-Patch-(\\d+)",
+    "laden": true
+  },
+  "lwip": {
+    "wozu": "Netzwerk",
+    "repo": "https://github.com/lwip-tcpip/lwip",
+    "commit": "77dcd25a72509eb83f72b033d219b1d40cd8eb95",
+    "tag": "STABLE-2_2_1_RELEASE",
+    "tags": "STABLE-(\\d+)_(\\d+)_(\\d+)_RELEASE",
+    "laden": true
+  },
+  "paho.mqtt.embedded-c": {
+    "wozu": "Pakete von MQTT",
+    "repo": "https://github.com/eclipse-paho/paho.mqtt.embedded-c",
+    "commit": "6035ea2d4922bb7558b444fb2a051743f3f1974b",
+    "laden": true
+  },
+  "bearssl-esp8266": {
+    "wozu": "Verschlüsselung, liegt als Kopie in app/bearssl",
+    "repo": "https://github.com/earlephilhower/bearssl-esp8266",
+    "commit": "5b7f3d5b6915324b584da0769c2ca72d896344ee",
+    "laden": false
+  },
+  "Lumi-Router-JN5169": {
+    "wozu": "Router-Firmware des Zigbee-Chips, Änderungen in zigbee/",
+    "repo": "https://github.com/igorlistopad/Lumi-Router-JN5169",
+    "commit": "b2d4e983636d1a5e86060e92b2035aae45ce2c30",
+    "tag": "26.10.0",
+    "tags": "(\\d+)\\.(\\d+)\\.(\\d+)",
+    "laden": false
+  }
+}

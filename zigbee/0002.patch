@@ -1,0 +1,48 @@
+From b4bf761fdccab6f15c84fe7319d2652a6634df46 Mon Sep 17 00:00:00 2001
+From: steigerbalett <steigerbalett@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 06:36:42 +0000
+Subject: [PATCH 2/2] Enable serial commands on DGNWG02LM
+
+---
+ README.md |  2 +-
+ makefile  | 10 +++-------
+ 2 files changed, 4 insertions(+), 8 deletions(-)
+
+diff --git a/README.md b/README.md
+index 5376fad..a5b02d4 100644
+--- a/README.md
++++ b/README.md
+@@ -9,7 +9,7 @@ These instructions assume **OpenWrt** is already installed on the gateway. If no
+ | Device | Firmware file |
+ |---|---|
+ | Xiaomi DGNWG05LM | `LumiRouter-DGNWG05LM.bin` |
+-| Xiaomi DGNWG02LM | `LumiRouter-DGNWG02LM.bin` (flash via external UART programmer, serial commands disabled) |
++| Xiaomi DGNWG02LM | `LumiRouter-DGNWG02LM.bin` (flash via external UART programmer or the replacement firmware of the Wi-Fi chip) |
+ | Aqara ZHWG11LM | `LumiRouter-ZHWG11LM.bin` |
+ 
+ **Web interface**
+diff --git a/makefile b/makefile
+index 62a0e6c..1de4757 100644
+--- a/makefile
++++ b/makefile
+@@ -9,14 +9,10 @@ BOARD ?=
+ CFLAGS += -DBOARD_$(BOARD)
+ 
+ # Serial commands (jntool reset / erase PDM) on UART0.
+-# On DGNWG02LM, UART0 is wired to the Marvell Wi-Fi MCU running stock firmware,
+-# whose own serial frames must not reset or erase the router, so they are
+-# disabled there by default.
+-ifeq ($(BOARD), DGNWG02LM)
+-SERIAL_COMMANDS ?= 0
+-else
++# On DGNWG02LM, UART0 is wired to the Marvell Wi-Fi MCU. Its replacement
++# firmware uses these commands. With the Marvell chip on Xiaomi firmware build
++# with SERIAL_COMMANDS=0: its serial frames could reset or erase the router.
+ SERIAL_COMMANDS ?= 1
+-endif
+ CFLAGS += -DSERIAL_COMMANDS=$(SERIAL_COMMANDS)
+ 
+ # Application version
+-- 
+2.43.0
+

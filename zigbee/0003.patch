@@ -1,0 +1,121 @@
+From 4b596e3d51d8de0618eec00e167a4958dce6d87d Mon Sep 17 00:00:00 2001
+From: steigerbalett <steigerbalett@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 12:44:21 +0000
+Subject: [PATCH] Report the network state over the serial line
+
+Serial command 0x0009 answers with "Network: joined <channel>",
+"Network: searching" or "Network: rejoining", so that the firmware of the
+Wi-Fi chip can show whether the router has joined a network.
+---
+ README.md                 |  2 +-
+ makefile                  |  2 +-
+ src/app_router_node.c     | 23 +++++++++++++++++++++++
+ src/app_router_node.h     |  1 +
+ src/app_serial_commands.c |  6 ++++++
+ 5 files changed, 32 insertions(+), 2 deletions(-)
+
+diff --git a/README.md b/README.md
+index a5b02d4..86f9e2e 100644
+--- a/README.md
++++ b/README.md
+@@ -9,7 +9,7 @@ These instructions assume **OpenWrt** is already installed on the gateway. If no
+ | Device | Firmware file |
+ |---|---|
+ | Xiaomi DGNWG05LM | `LumiRouter-DGNWG05LM.bin` |
+-| Xiaomi DGNWG02LM | `LumiRouter-DGNWG02LM.bin` (flash via external UART programmer or the replacement firmware of the Wi-Fi chip) |
++| Xiaomi DGNWG02LM | `LumiRouter-DGNWG02LM.bin` (flash via external UART programmer or the replacement firmware of the Wi-Fi chip, which can ask for the network state with serial command `0x0009`) |
+ | Aqara ZHWG11LM | `LumiRouter-ZHWG11LM.bin` |
+ 
+ **Web interface**
+diff --git a/makefile b/makefile
+index 1de4757..a186886 100644
+--- a/makefile
++++ b/makefile
+@@ -16,7 +16,7 @@ SERIAL_COMMANDS ?= 1
+ CFLAGS += -DSERIAL_COMMANDS=$(SERIAL_COMMANDS)
+ 
+ # Application version
+-VERSION_STRING ?= 26.10.0
++VERSION_STRING ?= 26.10.0.1
+ CFLAGS         += -DVERSION_STRING=\"$(VERSION_STRING)\"
+ 
+ # Application build date
+diff --git a/src/app_router_node.c b/src/app_router_node.c
+index 3347a84..63d697a 100644
+--- a/src/app_router_node.c
++++ b/src/app_router_node.c
+@@ -217,6 +217,29 @@ PUBLIC void APP_cbTimerNetworkRetry(void *pvParam)
+     }
+ }
+ 
++/**
++ * @brief Describes the network state as text for the serial command.
++ */
++PUBLIC const char *APP_pcGetNetworkState(void)
++{
++    static char acJoined[] = "Network: joined 00";
++    uint8 u8Channel;
++
++    switch (eNodeState) {
++    case E_NODE_JOINED:
++        u8Channel = ZPS_u8AplZdoGetRadioChannel();
++        acJoined[sizeof(acJoined) - 3U] = (char)('0' + ((u8Channel / 10U) % 10U));
++        acJoined[sizeof(acJoined) - 2U] = (char)('0' + (u8Channel % 10U));
++        return acJoined;
++
++    case E_NODE_REJOIN_REQUIRED:
++        return "Network: rejoining";
++
++    default:
++        return "Network: searching";
++    }
++}
++
+ /**
+  * @brief Initialises BDB attributes and registers the event queue.
+  */
+diff --git a/src/app_router_node.h b/src/app_router_node.h
+index e5c6426..f9d9572 100644
+--- a/src/app_router_node.h
++++ b/src/app_router_node.h
+@@ -10,5 +10,6 @@
+ 
+ PUBLIC void APP_vInitialiseRouter(void);
+ PUBLIC void APP_cbTimerNetworkRetry(void *pvParam);
++PUBLIC const char *APP_pcGetNetworkState(void);
+ 
+ #endif /* APP_ROUTER_NODE_H */
+diff --git a/src/app_serial_commands.c b/src/app_serial_commands.c
+index befe7d5..76aa0b5 100644
+--- a/src/app_serial_commands.c
++++ b/src/app_serial_commands.c
+@@ -8,6 +8,7 @@
+ /* Application */
+ #include "app_main.h"
+ #include "app_pdm.h"
++#include "app_router_node.h"
+ #include "app_serial_commands.h"
+ #include "app_uart.h"
+ 
+@@ -32,6 +33,7 @@
+ 
+ /* Serial link message types */
+ enum {
++    E_SC_MSG_GET_NETWORK_STATE = 0x0009,
+     E_SC_MSG_RESET = 0x0011,
+     E_SC_MSG_ERASE_PERSISTENT_DATA = 0x0012
+ };
+@@ -141,6 +143,10 @@ PRIVATE void APP_vProcessCommand(uint8 u8Command)
+     DBG_vPrintf(TRACE_SERIAL, "Serial: RX command=%02x\n", u8Command);
+ 
+     switch (u8Command) {
++    case E_SC_MSG_GET_NETWORK_STATE:
++        APP_vSendSerialMessage(APP_pcGetNetworkState());
++        break;
++
+     case E_SC_MSG_RESET:
+         APP_vSendSerialMessage("Reset...........");
+         vAHI_SwReset();
+-- 
+2.43.0
+

@@ -1,0 +1,144 @@
+# Baut und testet die Firmware bei jedem Push. Steht in mw320/Makefile eine Version, fuer die es noch
+# kein Release gibt, entsteht auf dem Hauptzweig automatisch eins.
+name: Firmware
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # genau diese Fassung ergibt dieselben Dateien wie beim Entwickeln
+  COMPILER: gcc-arm-none-eabi=15:13.2.rel1-2 libnewlib-arm-none-eabi=4.4.0.20231231-2
+
+jobs:
+  bauen:
+    name: Bauen und testen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      neu: ${{ steps.version.outputs.neu }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # das Datum des letzten Commits steht in der Firmware
+          persist-credentials: false
+      - name: Version
+        id: version
+        run: |
+          v=$(sed -n 's/^VERSION ?= //p' mw320/Makefile)
+          echo "$v" | grep -qxE '[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9]+)?'
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if ! git rev-parse -q --verify "refs/tags/v$v" > /dev/null; then
+            echo "neu=ja" >> "$GITHUB_OUTPUT"
+          elif ! git diff --quiet "v$v" HEAD -- app mw320/src mw320/Makefile mw320/fremd.json; then
+            echo "::notice::Die Firmware hat sich seit v$v geändert. Für ein neues Release VERSION in mw320/Makefile erhöhen."
+          fi
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fremd
+          key: fremd-${{ hashFiles('mw320/fremd.json') }}
+      - name: Compiler und fremde Teile holen
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends $COMPILER
+          python3 mw320/tools/holen.py fremd
+      - name: Bauen
+        run: |
+          make -C mw320 -j4 FREMD="$PWD/fremd"
+          make -C mw320 -j4 FREMD="$PWD/fremd" INITIAL=1
+          python3 mw320/tools/paket.py paket
+      - name: Tests
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q --require-hashes -r tests/requirements.txt
+          DGW_PYTHON=/tmp/venv/bin/python tests/host/run.sh "$PWD/mw320/out/dgw/dgw.bin"
+          DGW_PYTHON=/tmp/venv/bin/python tests/host/swd.sh "$PWD/mw320/out"
+          python3 mw320/tests/test_neues.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware
+          path: |
+            mw320/out/dgw/dgw.bin
+            mw320/out/dgw/LIZENZ.txt
+            mw320/out/dgw-initial/dgw-initial.bin
+            mw320/out/dgw-initial/LIZENZ.txt
+          if-no-files-found: error
+
+  emulator:
+    # der fertige ARM-Code mit nachgebautem Chip. Haelt ein Release nicht auf: Auf einem
+    # ausgelasteten Rechner reicht die Zeit nicht immer.
+    name: Emulator
+    needs: bauen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fremd
+          key: fremd-${{ hashFiles('mw320/fremd.json') }}
+      - name: Bauen
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends $COMPILER
+          python3 mw320/tools/holen.py fremd
+          make -C mw320 -j4 FREMD="$PWD/fremd" EMU=1
+          make -C mw320 -j4 FREMD="$PWD/fremd" EMU=1 INITIAL=1
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q --require-hashes -r tests/requirements.txt
+      - name: Tests
+        run: sudo mw320/tests/alle.sh /tmp/venv/bin/python
+
+  release:
+    name: Release
+    needs: bauen
+    if: github.event_name != 'pull_request' && needs.bauen.outputs.neu == 'ja' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.bauen.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: firmware
+          path: mw320/out
+      - name: Signieren
+        env:
+          SIGNIERSCHLUESSEL: ${{ secrets.SIGNIERSCHLUESSEL }}
+        run: |
+          if [ -z "$SIGNIERSCHLUESSEL" ]; then
+            echo "::notice::Ohne das Secret SIGNIERSCHLUESSEL ist die Firmware nicht signiert."
+            exit 0
+          fi
+          sudo apt-get install -yq --no-install-recommends python3-cryptography
+          for f in mw320/out/dgw/dgw.bin mw320/out/dgw-initial/dgw-initial.bin; do
+            python3 tools/signieren.py signieren "$f"
+            python3 tools/signieren.py pruefen "$f"
+          done
+      - name: Veröffentlichen
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          python3 mw320/tools/paket.py paket
+          case "$VERSION" in *-*) vorab=--prerelease ;; *) vorab= ;; esac
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "$VERSION" --notes-file paket/text.md $vorab paket/dateien/*

@@ -1,0 +1,21 @@
+# Neue Fassungen und Sicherheitsupdates als Pull Request, eine Woche nach dem Erscheinen
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /tests
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      tests:
+        patterns: ["*"]

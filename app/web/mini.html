@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gateway, Initial-Version</title>
+<style>
+:root{color-scheme:light dark;--bg:#e9edec;--card:#fbfcfc;--ink:#15201e;--soft:#566561;--line:#c4cecb;--acc:#0a6a5c;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1514;--card:#18211f;--ink:#e6eeec;--soft:#9badaa;--line:#465552;--acc:#5fd0bb;--on:#06251f}}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:480px;margin:0 auto;background:var(--card);border-radius:14px;padding:22px}
+h1{font-size:22px;line-height:1.25;margin:0 0 6px}h1 span{font-weight:400;color:var(--soft);overflow-wrap:anywhere}p{margin:0 0 16px;color:var(--soft);overflow-wrap:anywhere}
+input{font:inherit;width:100%;margin:0 0 14px}
+button{font:inherit;font-weight:600;min-height:44px;margin:0 8px 8px 0;padding:9px 20px;border:1px solid var(--line);border-radius:9px;background:none;color:var(--ink)}
+#go{border:0;background:var(--acc);color:var(--on)}button:disabled{opacity:.5}
+progress{width:100%;accent-color:var(--acc)}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+#msg{margin:8px 0 20px;min-height:1.5em}
+</style>
+</head>
+<body>
+<main>
+<h1>Xiaomi Gateway 2 <span id="hn"></span></h1>
+<p>Die Initial-Version läuft. Wähle die normale Firmware, also <b>dgw-&lt;Version&gt;.bin</b>. Danach startet das Gateway mit ihr neu, WLAN und Einstellungen bleiben.</p>
+<label>Firmware-Datei<input id="file" type="file" accept=".bin"></label>
+<button id="go">Einspielen</button>
+<progress id="bar" max="100" value="0" hidden></progress>
+<p id="msg" role="status"></p>
+<p id="info"></p>
+<button data-p="/reboot">Neu starten</button>
+<button data-p="/rollback" data-q="Die Firmware in der anderen Speicherbank starten?">Andere Bank starten</button>
+<button data-p="/wlan" data-q="Das Gateway öffnet danach das Einrichtungs-WLAN DGNWG02LM. Fortfahren?">WLAN neu einrichten</button>
+</main>
+<script>
+const $=i=>document.getElementById(i),say=t=>$('msg').textContent=t;
+const info=()=>fetch('/status').then(r=>r.json()).then(j=>{$('hn').textContent=j.host;document.title=j.host+' – Initial-Version';$('info').textContent='Version '+j.version+', IP '+j.ip+', Bank '+j.bank+', letzter Start: '+j.start;return j});
+info().catch(()=>{});
+async function back(){for(let i=0;i<40;i++){await new Promise(r=>setTimeout(r,3000));try{const j=await info();if(j.uptime<120){say('Version '+j.version+' läuft.');if(!/initial/.test(j.version))location.reload();return}}catch(e){}}
+say('Das Gateway meldet sich nicht. Kommt die neue Firmware nicht ins WLAN, startet nach 10 Minuten von selbst wieder diese Initial-Version.')}
+$('go').onclick=()=>{const f=$('file').files[0];if(!f)return say('Zuerst eine Datei wählen.');
+const x=new XMLHttpRequest();x.open('POST','/ota');x.setRequestHeader('X-DGW','1');
+$('go').disabled=true;$('bar').hidden=false;
+x.upload.onprogress=e=>{$('bar').value=e.loaded*100/e.total;say(e.loaded<e.total?'Übertrage ...':'Prüfe ...')};
+x.onerror=()=>{$('go').disabled=false;say('Übertragung abgebrochen, bitte noch einmal versuchen.')};
+x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(e){}
+if(j.ok){say('Geschrieben. Neustart ...');back()}else{$('go').disabled=false;say('Fehler: '+(j.msg||x.status))}};
+x.send(f)};
+document.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{if(b.dataset.q&&!confirm(b.dataset.q))return;
+fetch(b.dataset.p,{method:'POST',headers:{'X-DGW':'1'}}).then(r=>r.json()).then(j=>{say(j.msg);if(j.ok&&b.dataset.p!='/wlan')back()}).catch(()=>say('Keine Antwort'))});
+</script>
+</body>
+</html>

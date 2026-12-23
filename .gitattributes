@@ -1,0 +1,3 @@
+# Die Router-Patches enthalten Windows-Zeilenenden, die Git nicht anfassen darf
+zigbee/*.patch binary
+*.sh text eol=lf
