@@ -3,7 +3,7 @@
 Aufruf: test_swd.py <dgw.bin> <dgw-initial.bin> [<gateway-sicherung.bin>]     (pip install unicorn)
 TEIL=klein oder TEIL=gross prueft nur eine Groesse der Baenke.
 Ohne die Sicherung eines echten Gateways steht statt des Bootloaders Zufall im Flash."""
-import hashlib, os, random, re, shutil, struct, subprocess, sys, tempfile
+import hashlib, os, random, re, shutil, signal, struct, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOLS = os.path.join(HERE, "../../tools")
@@ -90,7 +90,9 @@ class Pc:
         if fail:
             self.write("fail", b"")
         env = dict(os.environ, OPENOCD=self.t + "/openocd", FLASH=self.t + "/flash", FAILFILE=self.t + "/fail", LOG=self.t + "/log", SPEED=speed, ABBRUCH=stop)
-        r = subprocess.run([sys.executable, f"{self.t}/{script}.py", *a], env=env, capture_output=True, text=True)
+        # swd.sh startet die Tests im Hintergrund, dort ist Strg+C abgeschaltet und wuerde vererbt
+        r = subprocess.run([sys.executable, f"{self.t}/{script}.py", *a], env=env, capture_output=True, text=True,
+                           preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
         n = {"langsam": 0, "schnell": 0, "schreiben": 0}
         for l in self.read("log").decode().splitlines():
             n[l.split()[0]] += int(l.split()[2])
