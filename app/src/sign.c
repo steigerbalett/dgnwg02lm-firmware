@@ -1,7 +1,6 @@
-/* Signature of a firmware, for the updates from GitHub in 0.9.1. Nothing calls it yet, so it
- * takes no room in the image. tools/signieren.py puts it behind the firmware: 8 bytes
- * "DGWSIG1" and 64 bytes ECDSA with P-256 over the SHA-256 of all before. The update checks
- * only the parts of a firmware, so older versions take a signed file as well. */
+/* Signature of a firmware, for the updates from GitHub. tools/signieren.py puts it behind
+ * the firmware: 8 bytes "DGWSIG1" and 64 bytes ECDSA with P-256 over the SHA-256 of all
+ * before. Uploads in the browser do not need it, there the password protects. */
 #include <string.h>
 #include <stdio.h>
 #include "bearssl_hash.h"
@@ -31,8 +30,10 @@ int sign_check(uint32_t len, int (*read)(uint8_t *b, uint32_t n, uint32_t at),
 		if (read(buf, n, at))
 			return SIGN_WRONG;
 		br_sha256_update(&c, buf, n);
-		if (!(at & 0xffff))
+		if (!(at & 0xfff)) {	/* the others have a turn, see ota.c */
 			alive_feed();
+			os_thread_sleep(os_msec_to_ticks(2));
+		}
 	}
 	br_sha256_out(&c, hash);
 	if (read(buf, SIG_LEN, end + 8))

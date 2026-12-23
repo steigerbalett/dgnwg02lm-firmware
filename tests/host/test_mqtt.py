@@ -33,7 +33,7 @@ expect(sent["dgw/leer/diag"]["net"] == "OFF" and sent["dgw/leer/diag"]["channel"
 g, z = conf["homeassistant/update/dgw_a1b2c3/firmware/config"], conf["homeassistant/update/dgw_a1b2c3/zigbee/config"]
 expect((g["stat_t"], g["pl_inst"], z["stat_t"], z["pl_inst"]) == ("dgw/a1b2c3/update", "update", "dgw/a1b2c3/update_zigbee", "update_zigbee"), "zwei Updates")
 u = sent[z["stat_t"]]
-expect((u["installed_version"], u["latest_version"], u["in_progress"], u["update_percentage"]) == ("26.10.0.1", "26.10.0.2", True, 40) and sent[g["stat_t"]]["latest_version"] == "0.9.9", "  mit Versionen und Fortschritt")
+expect((u["installed_version"], u["latest_version"], u["in_progress"], u["update_percentage"]) == ("26.10.0.1", "26.10.0.2", True, 40) and sent[g["stat_t"]]["latest_version"] == "0.9.9" and u["release_url"] is None and sent[g["stat_t"]]["release_url"].endswith("/v0.9.9"), "  mit Versionen und Fortschritt")
 expect("dgw/leer/update" in sent and "dgw/leer/update_zigbee" not in sent, "  Version des Zigbee-Chips unbekannt: nichts melden")
 expect({t for t, p in gone if t.endswith("/config") and not p} == set(conf), "beim Wechsel zur direkten Verbindung verschwinden alle")
 sys.exit(fails > 0)

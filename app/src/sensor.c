@@ -64,14 +64,6 @@ int read_lux(void)
 	return v < 0 ? 0 : v * 1200 / 32767;
 }
 
-/* The sensor is about linear, so one pair of values is enough. */
-int lux_cal(int raw)
-{
-	if (raw < 0 || cfg.lux_raw <= 0 || cfg.lux_ref <= 0)
-		return raw;
-	return ((uint32_t)raw * cfg.lux_ref + cfg.lux_raw / 2) / cfg.lux_raw;
-}
-
 int button_level(void)
 {
 	return GPIO_ReadPinLevel(GPIO_5) == GPIO_IO_HIGH;

@@ -3,7 +3,7 @@
 Weboberflaeche, Home Assistant, Ton, Update und Rueckfall.
 
 Aufruf: test_firmware.py <out> <Teil>     (root, unicorn, aioesphomeapi, vorher make EMU=1 und make EMU=1 INITIAL=1)
-Teile: einrichten (zuerst, die anderen nehmen dessen Einstellungen), ha, zigbee, zigbee_ha, update, rueckfall, wlan, initial, gross, gross_b, dauer.
+Teile: einrichten (zuerst, die anderen nehmen dessen Einstellungen), ha, zigbee, zigbee_ha, update, github, rueckfall, wlan, initial, gross, gross_b, dauer.
 Mit verschiedenen DGW_NR=0..9 gleichzeitig. DGW_ALIGN=1 prueft auch die Ausrichtung im Speicher (langsamer).
 DGW_RUNDEN=40 macht den Teil dauer laenger."""
 import asyncio, base64, datetime, hashlib, json, multiprocessing, os, queue, re, select, socket, struct, sys, tempfile, threading, time, urllib.request, zoneinfo
@@ -32,10 +32,24 @@ def device(flash, img, out, cmd, pcm, first):
     w.run()
 
 
+def newer(fw):
+    """(Version, dieselbe Firmware mit dieser Nummer), genauso lang und mit richtigen Pruefsummen"""
+    old = re.search(rb"DGNWG02LM Firmware ([0-9][0-9.]+)", fw)[1]
+    new = b"9.9." + b"9" * (len(old) - 4)
+    b = bytearray(fw.replace(b"DGNWG02LM Firmware " + old, b"DGNWG02LM Firmware " + new))
+    for i in range(struct.unpack_from("<I", b, 12)[0]):
+        _, at, n, _, _ = struct.unpack_from("<5I", b, 20 + 20 * i)
+        struct.pack_into("<I", b, 36 + 20 * i, emu.crc(b[at:at + n]))
+    return new.decode(), bytes(b)
+
+
 class Dev:
     def __init__(self, image="dgw-emu", other=None, psm=None, first=(), big=False):
         self.img = emu.images(OUT)
         self.bin = {os.path.basename(a)[:-4]: b for b, a in self.img.items()}
+        if "dgw-emu" in self.bin:
+            self.newer, self.bin["neuer"] = newer(self.bin["dgw-emu"])
+            self.img[self.bin["neuer"]] = os.path.join(OUT, "dgw-emu/dgw-emu.axf")
         flash = emu.new_flash(self.bin[image], other, big)
         if psm is not None:
             flash[emu.PSM:emu.PSM + len(psm)] = psm
@@ -466,6 +480,72 @@ async def part_update():
     e = await d.until("start", since=n, sec=20)
     expect(c == 200 and e and e[2]["bank"] == "B", "Bankwechsel ueber die Weboberflaeche: " + b.decode())
     expect(await joined(d, n), "wieder im Heimnetz")
+    return d
+
+
+def names(which):
+    """DNS-Server auf dem PC, kennt nur diese Namen"""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.bind((emu.PC, 53))
+
+    def run():
+        while True:
+            q, a = s.recvfrom(600)
+            n, i = [], 12
+            while q[i]:
+                n.append(q[i + 1:i + 1 + q[i]].decode())
+                i += 1 + q[i]
+            ok = ".".join(n) in which and q[i + 1:i + 3] == b"\0\x01"
+            s.sendto(q[:2] + (b"\x81\x80" if ok else b"\x81\x83") + b"\0\x01" + (b"\0\x01" if ok else b"\0\0") + bytes(4) + q[12:i + 5]
+                     + (b"\xc0\x0c\0\x01\0\x01\0\0\0\x3c\0\x04" + socket.inet_aton(emu.PC) if ok else b""), a)
+    threading.Thread(target=run, daemon=True).start()
+
+
+async def part_github():
+    """Update aus den Releases auf GitHub, mit dem fertigen Code: Namen, https, Weiterleitungen, Unterschrift"""
+    sys.path.insert(0, os.path.join(HERE, "../../tests"))
+    import github
+    from cryptography.hazmat.primitives.asymmetric import ec
+    d = await configured()
+    expect(await joined(d), "im Heimnetz, Bank B")
+    names(github.NAMES)
+    gh = github.GitHub("steigerbalett/dgnwg02lm-firmware").server(emu.PC, 443, ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"])
+    slow = []
+
+    async def result(text, sec=40):
+        t = time.time()
+        while time.time() - t < sec:
+            t1 = time.time()
+            u = json.loads((await web("/status", timeout=100))[1])
+            slow.append(time.time() - t1)
+            if text in u["upd"][0]["msg"] and u["upd"][0]["pct"] < 0:
+                return u
+            await asyncio.sleep(0.3)
+        expect(False, f"{text}: {u['upd'][0]}")
+        return u
+    gh.version = d.newer
+    c, b = await web("/update/check", b"")
+    u = await result(d.newer)
+    expect(c == 200 and u["upd"][0]["new"] and u["notes"].endswith("/releases/tag/v" + d.newer), f"neue Version gefunden: {u['notes']}")
+    fw = d.bin["neuer"]
+    gh.data = github.sign(fw, ec.generate_private_key(ec.SECP256R1()))
+    n, t = d.mark(), time.time()
+    c, b = await web("/update/install", b"")
+    u = await result("Unterschrift der Firmware ist falsch", 150)
+    f = await d.flash()
+    expect(c == 200 and not d.find("neustart", since=n) and f[emu.A_START:emu.A_START + 200] == b"\xff" * 200 and f[emu.A_START + 200:emu.A_START + 9000] == fw[200:9000], f"mit fremdem Schluessel unterschrieben: {u['upd'][0]['msg']} ({time.time() - t:.1f} s), aus Bank A kann nichts starten")
+    # der Emulator schreibt 10 bis 20 Mal langsamer als der Chip, die Pausen in ota.c sind aber gleich lang
+    expect(len(slow) > 4, f"  die Weboberflaeche antwortet waehrenddessen, laengstens nach {max(slow):.1f} s ({len(slow)} Mal gefragt)")
+    c, b = await web("/rollback", b"", timeout=60)
+    expect(c != 200, "  auch nicht von Hand: " + b.decode())
+    gh.data = github.sign(fw)
+    n, t = d.mark(), time.time()
+    c, b = await web("/update/install", b"")
+    e = await d.until("start", since=n, sec=150)
+    expect(c == 200 and e and e[2]["bank"] == "A", f"richtige Unterschrift: startet aus Bank A ({time.time() - t:.1f} s)")
+    expect(await joined(d, n), "im Heimnetz")
+    f = await d.flash()
+    expect(bytes(f[emu.A_START:emu.A_START + len(gh.data)]) == gh.data and d.find("text", "Firmware " + d.newer, n), f"  mit Version {d.newer}")
     return d
 
 

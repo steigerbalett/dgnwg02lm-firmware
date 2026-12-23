@@ -37,7 +37,7 @@ static void night_step(uint32_t now)
 {
 	static uint32_t lit_at, dark_at;
 	static int n, lit;
-	int v, limit = night ? cfg.night_lux * 3 / 2 + 1 : cfg.night_lux;
+	int v, limit = night ? cfg.night_lx * 3 / 2 + 1 : cfg.night_lx;
 
 	if (!cfg.night) {
 		night = 0;

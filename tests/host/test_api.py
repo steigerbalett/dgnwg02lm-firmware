@@ -5,6 +5,10 @@ Aufruf: test_api.py <dgw_sim_ha>   (pip install aioesphomeapi)
 import asyncio, atexit, base64, datetime, http.server, io, json, math, os, re, signal, ssl, struct, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request, wave, zoneinfo
 import aioesphomeapi as E
 from aioesphomeapi.api_pb2 import TextCommandRequest
+from cryptography.hazmat.primitives.asymmetric import ec
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from github import NAMES, GitHub, sign     # noqa: E402
 
 IP, SPK = "127.0.0.1", "/tmp/dgw_speaker.pcm"
 MAKEFILE = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../mw320/Makefile"), encoding="utf-8").read()
@@ -53,6 +57,9 @@ class Web(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         p = self.path
+        if p == "/weiter":
+            self.send_response(301), self.send_header("Location", f"http://{IP}:8199/kurz"), self.send_header("Content-Length", "0"), self.end_headers()
+            return
         if p == "/404":
             self.send_response(404), self.send_header("Content-Length", "0"), self.end_headers()
             return
@@ -325,8 +332,84 @@ async def update(log):
         await asyncio.sleep(0.8)
     expect(web("/config", b"upd_url=")["ok"], "Adresse geloescht")
     x, e, st, hist = await connect()
+    expect(len(e) == 1 and not status()["upd"][0]["new"], "ohne eigene Adresse sucht das Gateway wieder auf GitHub")
+    await x.disconnect()
+    expect(web("/config", b"upd_git=0")["ok"], "auch das abgeschaltet")
+    x, e, st, hist = await connect()
     expect(not e and not [e for e in (await x.list_entities_services())[0] if isinstance(e, E.UpdateInfo)], "beide Update-Entitaeten verschwinden wieder")
     await x.disconnect()
+
+
+async def github():
+    """Updates aus den Releases: das Gateway fragt nach der neuesten Version und nimmt nur, was unterschrieben ist"""
+    gh = GitHub("test/repo")
+    gh.server(IP, 8443, ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"])
+    log = []
+    sim = subprocess.Popen([sys.argv[1], IP, SPK, "0"], stdout=subprocess.PIPE, text=True, env={**os.environ, "DGW_PSM": tempfile.mkdtemp() + "/psm"})
+    atexit.register(sim.kill)
+    threading.Thread(target=lambda: [log.append(line.strip()) for line in sim.stdout], daemon=True).start()
+    await asyncio.sleep(1)
+    status = lambda: json.load(urllib.request.urlopen(f"http://{IP}:8180/status"))
+
+    def web(path, data=b""):
+        try:
+            return json.load(urllib.request.urlopen(urllib.request.Request(f"http://{IP}:8180{path}", data, {"X-DGW": "1"})))
+        except urllib.error.HTTPError as e:
+            return json.load(e)
+
+    async def until(f, sec=15):
+        t = time.time()
+        while not f() and time.time() - t < sec:
+            await asyncio.sleep(0.05)
+        return f()
+
+    async def look(text):
+        web("/update/check")
+        return await until(lambda: text in status()["upd"][0]["msg"])
+
+    async def install(text):
+        log.clear()
+        web("/update/install")
+        ok = await until(lambda: text in status()["upd"][0]["msg"] and status()["upd"][0]["pct"] < 0)
+        return ok and "Neustart" not in log and not any("ok" in s for s in log if s.startswith("OTA"))
+
+    s = status()
+    expect(s["cfg"]["upd_git"] == 1 and s["repo"] == "test/repo" and not s["upd"][0]["new"] and not s["notes"], "von Anfang an eingeschaltet, noch nichts gesucht")
+    x, st = E.APIClient(IP, 6053, None), {}
+    await x.connect(login=True)
+    k = [e for e in (await x.list_entities_services())[0] if e.object_id == "firmware"][0].key
+    x.subscribe_states(lambda s: st.__setitem__(s.key, s))
+    expect(await look("github.com antwortet mit 404"), "noch kein Release: " + status()["upd"][0]["msg"])
+    expect(not web("/update/install")["ok"], "  installieren geht dann nicht")
+    gh.version = VERSION
+    expect(await look(f"Version {VERSION} gefunden") and not status()["upd"][0]["new"] and not web("/update/install")["ok"], "das neueste Release laeuft schon: kein Update")
+    gh.version = NEXT
+    ok = await look(f"Version {NEXT} gefunden")
+    page = f"https://github.com/test/repo/releases/tag/v{NEXT}"
+    expect(ok and status()["upd"][0]["new"] and status()["notes"] == page and gh.asked[-1] == "github.com/test/repo/releases/latest/download/SHA256SUMS.txt", "neues Release gefunden, nichts geladen")
+    expect(await until(lambda: st[k].latest_version == NEXT) and st[k].release_url == page, "  Home Assistant zeigt es, mit der Seite dazu: " + st[k].release_url)
+    good = sign(image(NEXT))
+    bad = {"ohne Unterschrift": (image(NEXT), "Unterschrift falsch"), "mit einem fremden Schluessel": (sign(image(NEXT), ec.generate_private_key(ec.SECP256R1())), "Unterschrift falsch"),
+           "ein Byte anders": (good[:9999] + bytes([good[9999] ^ 1]) + good[10000:], "Unterschrift falsch"), "eine alte Firmware mit gueltiger Unterschrift": (sign(image("0.8.9")), "nicht neuer"),
+           "dieselbe Version": (sign(image(VERSION)), "nicht neuer"), "gar keine Firmware": (sign(bytes(5000)), "nicht neuer")}
+    for name, (gh.data, text) in bad.items():
+        expect(await install(text), f"{name}: abgelehnt ({status()['upd'][0]['msg']})")
+    gh.data = good
+    for gh.how, text in (("kreis", "zu viele Weiterleitungen"), ("lang", "Adresse zu lang")):
+        expect(await install(text), f"Weiterleitung {gh.how}: {status()['upd'][0]['msg']}")
+    gh.how, gh.cut = "", 100000
+    expect(await install("unterbrochen"), "Verbindung reisst ab: " + status()["upd"][0]["msg"])
+    gh.cut = 0
+    # der Ton von Home Assistant geht weiter, auch ueber eine Weiterleitung
+    m = [e for e in (await x.list_entities_services())[0] if e.object_id == "lautsprecher"][0].key
+    x.media_player_command(m, media_url=f"http://{IP}:8199/weiter")
+    expect(await until(lambda: status()["net"]) and await until(lambda: not status()["net"]) and status()["tts"] == "ok", "Ton ueber eine Weiterleitung: " + status()["tts"])
+    log.clear(), gh.asked.clear()
+    x.update_command(k, E.UpdateCommand.INSTALL)
+    ok = await until(lambda: "Neustart" in log, 30)
+    expect(ok and any(s.startswith(f"OTA {len(good)} Bytes") and s.endswith("ok") for s in log) and [a.split("/")[0] for a in gh.asked] == list(NAMES), f"aus Home Assistant installiert, ueber {' und '.join(a.split('/')[0] for a in gh.asked)}")
+    await x.disconnect()
+    sim.kill()
 
 
 async def main():
@@ -361,7 +444,7 @@ async def main():
     expect(i.name == "dgw-a1b2c3" and i.mac_address == "04:CF:8C:A1:B2:C3" and i.esphome_version == VERSION and i.api_encryption_supported and i.api_encryption_provisionable and i.webserver_port == 80, f"Geraet: {i.name} {i.mac_address} {i.model} {i.manufacturer} {i.friendly_name} API {c.api_version}")
     ents, svcs = await c.list_entities_services()
     by = {e.object_id: e for e in ents}
-    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal"} and len(svcs) == 2, "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
+    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "firmware"} and len(svcs) == 2, "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
     expect(len(by["licht"].effects) == 7 and by["licht"].supported_color_modes == [35], f"Effekte {by['licht'].effects}")
     expect(len(by["ton"].options) == 14 and "Türklopfen" in by["ton"].options, f"Toene {by['ton'].options}")
     f = by["lautsprecher"].supported_formats
@@ -638,22 +721,30 @@ async def main():
     # Werkseinstellungen: alles, was gespeichert ist, gilt nach dem Neustart nicht mehr
     web = lambda path, data=b"": json.load(urllib.request.urlopen(urllib.request.Request(f"http://{IP}:8180{path}", data, {"X-DGW": "1"})))
     status = lambda: json.load(urllib.request.urlopen(f"http://{IP}:8180/status"))
-    new = b"volume=33&night=1&warn=1&warn_tone=gong&btn_stop=0&btn_light=1&hostname=Flur&upd_url=http%3A%2F%2Fha%2Fx&lux_raw=100&lux_ref=500&night_lux=77&web_pass=geheim"
+    new = b"volume=33&night=1&warn=1&warn_tone=gong&btn_stop=0&btn_light=1&hostname=Flur&upd_url=http%3A%2F%2Fha%2Fx&upd_git=0&lux_raw=400&lux_ref=500&night_lx=77&web_pass=geheim"
     before = start_again()
     first = status()["cfg"]
     web("/config", new)
     start_again(before)
     r = urllib.request.Request(f"http://{IP}:8180/status", headers={"Authorization": "Basic " + base64.b64encode(b"admin:geheim").decode()})
     kept = json.load(urllib.request.urlopen(r))["cfg"]
-    expect(kept["volume"] == 33 and kept["hostname"] == "Flur" and kept["btn_light"] == 1 and kept["lux_ref"] == 500 and kept["night_lux"] == 77, "Einstellungen ueberleben den Neustart")
+    expect(kept["volume"] == 33 and kept["hostname"] == "Flur" and kept["btn_light"] == 1 and kept["lux_ref"] == 500 and kept["night_lx"] == 77, "Einstellungen ueberleben den Neustart")
     r = urllib.request.Request(f"http://{IP}:8180/factory", b"", {"X-DGW": "1", "Authorization": r.headers["Authorization"]})
     expect(json.load(urllib.request.urlopen(r))["ok"], "Werkseinstellungen")
     start_again(before)
     expect(status()["cfg"] == first, "  danach ist alles wie neu, auch ohne Web-Passwort")
+    # die Grenze fuer den Nachtmodus war bis 0.8.3 ein Rohwert
+    for old, want in (("", 3), ("dgw.night_lux=10\n", 3), ("dgw.night_lux=50\n", 1), ("dgw.night_lux=421\n", 5), ("dgw.night_lux=77\ndgw.lux_raw=400\ndgw.lux_ref=500\n", 77), ("dgw.night_lux=77\ndgw.night_lx=8\n", 8)):
+        psm = tempfile.mkdtemp() + "/psm"
+        open(psm, "w").write(old)
+        start_again(psm)
+        expect(status()["cfg"]["night_lx"] == want, f"Nachtgrenze aus {old.split()}: {want} lx")
+    start_again(before)
     # Sicherung zurueckspielen, wie die Weboberflaeche
     web("/config", urllib.parse.urlencode({k: v for k, v in kept.items() if not k.endswith("_set")}).encode())
     expect({**status()["cfg"], "web_pass_set": 1} == kept, "  die Sicherung stellt alles wieder her, nur das Passwort nicht")
-    SIM[0].kill()
+    SIM[0].kill(), SIM[0].wait()
+    await github()
     print("FEHLER" if FAILS else "ALLE API-TESTS OK")
     return bool(FAILS)
 

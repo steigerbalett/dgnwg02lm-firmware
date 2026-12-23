@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Signiert die Firmware fuer die Updates von GitHub (ab 0.9.1).
+"""Signiert die Firmware fuer die Updates von GitHub (ab 0.9.0).
 
   py signieren.py schluessel <Ordner>     erzeugt einmalig das Schluesselpaar
   py signieren.py signieren <dgw.bin>     haengt die Signatur an die Datei

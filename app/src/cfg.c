@@ -83,6 +83,28 @@ int cfg_set_api_key(const uint8_t *key)
 	return 0;
 }
 
+/* what a lux meter has shown for this raw value, only where that says something */
+void cfg_lux(int raw, int ref)
+{
+	int ok = ref > 0 && ref <= LUX_REF && raw >= LUX_LOW && raw <= LUX_HIGH;
+
+	cfg.lux_raw = ok ? raw : 0;
+	cfg.lux_ref = ok ? ref : 0;
+}
+
+/* Up to 0.8.3 the limit was a raw value, or lux after a calibration. 10 was the
+ * value to begin with, darker than the sensor can see. */
+static int old_night(void)
+{
+	int old = get_int("night_lux", 10);
+
+	if (old == 10)
+		return 3;
+	if (!cfg.lux_ref)
+		old = lux_cal(old);
+	return cfg_int(old, 1, LUX_REF);
+}
+
 void cfg_load(void)
 {
 	if (os_mutex_create(&put_mutex, "cfg", OS_MUTEX_INHERIT) != WM_SUCCESS)
@@ -108,7 +130,6 @@ void cfg_load(void)
 	cfg.confirmed = get_int("confirmed", 0);
 	cfg.setup_auto = get_int("setup_auto", 1) != 0;
 	cfg.night = get_int("night", 0) != 0;
-	cfg.night_lux = get_int("night_lux", 10);
 	cfg.night_led = get_int("night_led", 20);
 	cfg.night_vol = get_int("night_vol", 40);
 	cfg.warn = get_int("warn", 0) != 0;
@@ -116,12 +137,16 @@ void cfg_load(void)
 	cfg.warn_ha = get_int("warn_ha", 600);
 	cfg.warn_sec = get_int("warn_sec", 10);
 	get_str("warn_tone", cfg.warn_tone, sizeof(cfg.warn_tone), "alarm");
+	cfg.upd_git = get_int("upd_git", 1) != 0;
 	get_str("upd_url", cfg.upd_url, sizeof(cfg.upd_url), "");
 	get_str("upd_zb", cfg.upd_zb, sizeof(cfg.upd_zb), "");
 	cfg.btn_stop = get_int("btn_stop", 1) != 0;
 	cfg.btn_light = get_int("btn_light", 0) != 0;
-	cfg.lux_raw = cfg_int(get_int("lux_raw", 0), 0, LUX_RAW);
-	cfg.lux_ref = cfg_int(get_int("lux_ref", 0), 0, LUX_REF);
+	cfg.lux_ref = get_int("lux_ref", 0);
+	cfg.night_lx = get_int("night_lx", 0);
+	if (cfg.night_lx <= 0)
+		cfg.night_lx = old_night();
+	cfg_lux(get_int("lux_raw", 0), cfg.lux_ref);
 	get_str("tz", cfg.tz, sizeof(cfg.tz), "");
 	get_key();
 	if (cfg.mqtt_port <= 0 || cfg.mqtt_port > 65535)
@@ -142,7 +167,7 @@ void cfg_save(void)
 	set_int("ha_direct", cfg.ha_direct);
 	set_int("setup_auto", cfg.setup_auto);
 	set_int("night", cfg.night);
-	set_int("night_lux", cfg.night_lux);
+	set_int("night_lx", cfg.night_lx);
 	set_int("night_led", cfg.night_led);
 	set_int("night_vol", cfg.night_vol);
 	set_int("warn", cfg.warn);
@@ -150,6 +175,7 @@ void cfg_save(void)
 	set_int("warn_ha", cfg.warn_ha);
 	set_int("warn_sec", cfg.warn_sec);
 	put("warn_tone", cfg.warn_tone);
+	set_int("upd_git", cfg.upd_git);
 	put("upd_url", cfg.upd_url);
 	put("upd_zb", cfg.upd_zb);
 	set_int("btn_stop", cfg.btn_stop);
@@ -168,7 +194,7 @@ void cfg_factory(void)
 		"night", "night_lux", "night_led", "night_vol", "warn",
 		"warn_wlan", "warn_ha", "warn_sec", "warn_tone", "upd_url",
 		"upd_zb", "btn_stop", "btn_light", "lux_raw", "lux_ref",
-		"api_key", "led", "tz" };
+		"api_key", "led", "tz", "night_lx", "upd_git" };
 	unsigned i;
 
 	for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)

@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.9.0
+
+- **Updates von GitHub:** Das Gateway fragt einmal am Tag nach einem neuen Release und zeigt es in der Weboberfläche und in Home Assistant an, mit einem Link zu den Änderungen. Installiert wird auf Knopfdruck. Abschalten unter System, "Nach Updates suchen". Eine eigene Adresse geht weiterhin und gilt dann statt GitHub
+- **Signatur:** Firmware von GitHub muss mit dem Schlüssel dieses Projekts signiert und neuer als die laufende sein. Bis das geprüft ist, kann aus der anderen Bank nichts starten
+- **Helligkeit in Lux:** Statt des Rohwerts zeigt das Gateway Lux. Die Umrechnung ist vorläufig und bei Tageslicht zu hoch, sie wird in einer späteren Fassung genauer
+- **Nachtmodus:** Die Grenze ist jetzt in Lux und steht zuerst auf 3. Die alte Vorgabe 10 lag unter dem, was der Sensor im Dunkeln liefert, der Nachtmodus ging damit nie an. Eine selbst eingestellte Grenze wird umgerechnet
+- Den Lichtsensor abgleichen geht nur noch in dem Bereich, in dem er dafür taugt. Ein alter Abgleich außerhalb davon entfällt
+- Der Lautsprecher und die Updates folgen Weiterleitungen des Servers, Fehlermeldungen nennen den Server beim Namen
+
 ## 0.8.3
 
 Erste Fassung in diesem Repo. Was sie kann, steht in der README. Neu gegenüber den privaten Fassungen:

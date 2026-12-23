@@ -146,9 +146,11 @@ Unter **Einstellungen > Taster** legst du fest, was das Gateway selbst macht, au
 
 ### Helligkeit in Lux
 
-Der Sensor liefert einen Rohwert von 0 bis 4800. Für echte Lux miss bei hellem Raum und ausgeschaltetem Ring direkt am Gateway und trag den Wert unter **Einstellungen > Helligkeit in Lux** ein. Ein Luxmeter ist genauer als eine Handy-App. Das Gateway rechnet danach alle Werte um, auch die Grenze für den Nachtmodus.
+Das Gateway zeigt die Helligkeit in Lux. **Die Werte sind vorläufig**, sie beruhen auf wenigen Messungen an einem Gerät. Bei Tageslicht zeigt es zu viel an, und ab etwa 500 lx unterscheidet der Sensor nichts mehr.
 
-In 0.8.x steht darunter eine **Messreihe für den Lichtsensor**. Sie speichert Rohwerte zusammen mit den Werten eines Luxmeters in einer Datei. Daraus soll die Kennlinie des Sensors für die nächsten Fassungen entstehen.
+Weicht dein Luxmeter ab, kannst du abgleichen: Ring ausschalten, direkt am Gateway messen und den Wert unter **Einstellungen > Helligkeit in Lux** eintragen. Der Rohwert muss dabei zwischen 250 und 4000 liegen, also weder dunkel noch sehr hell. Ein Luxmeter ist genauer als eine Handy-App.
+
+Darunter steht eine **Messreihe für den Lichtsensor**. Sie speichert Rohwerte zusammen mit den Werten eines Luxmeters in einer Datei. Damit wird die Umrechnung in einer der nächsten Fassungen genauer.
 
 ## 9. Zigbee-Chip
 
@@ -161,11 +163,21 @@ Der JN5169 wird mit dem Lumi Router zum Zigbee-Router für Zigbee2MQTT oder ZHA.
 
 ## 10. Updates
 
+### Von GitHub
+
+Das Gateway fragt einmal am Tag bei GitHub nach einem neuen Release. Gibt es eins, steht es unter **System > Nach Updates suchen** und in Home Assistant als Update "Firmware". Installiert wird erst, wenn du dort auf "installieren" klickst. Das Gateway prüft die Unterschrift der Datei und lehnt alles ab, was nicht aus diesem Projekt stammt oder nicht neuer ist.
+
+"Jetzt suchen" fragt sofort. Soll das Gateway keine Verbindung ins Internet aufbauen, nimm den Haken bei "Gateway-Firmware auf GitHub suchen" weg. Von einer Fassung vor 0.9.0 aus geht das erste Update noch von Hand:
+
+### Von Hand
+
 Weboberfläche, **System > Firmware-Update**, neue `dgw-<Version>.bin` wählen, "Installieren". Das Gateway prüft die Datei, schreibt sie in die Bank, die gerade nicht läuft, rechnet alles nach und startet erst dann neu.
 
 Auf dem Gateway läuft noch eine Fassung vor 0.8? Dann lies zuerst "Frühere Versionen" in der [README](../README.md#frühere-versionen).
 
-Aus Home Assistant geht es auch: die Datei als `dgw.bin` in `config/www` legen und unter **System** die Adresse eintragen, zum Beispiel `https://homeassistant.local:8123/local/dgw.bin`. Dateien dort sind im Netz ohne Anmeldung abrufbar. Hänge Home Assistant also nicht ungeschützt ins Internet, sonst verteilst du die Firmware mit.
+### Von einer eigenen Adresse
+
+Die Datei kann auch in Home Assistant liegen: als `dgw.bin` in `config/www` ablegen und unter **System > Nach Updates suchen** die Adresse eintragen, zum Beispiel `https://homeassistant.local:8123/local/dgw.bin`. Dateien dort sind im Netz ohne Anmeldung abrufbar. Hänge Home Assistant also nicht ungeschützt ins Internet, sonst verteilst du die Firmware mit. Eine eigene Adresse gilt statt GitHub, eine Unterschrift braucht die Datei dort nicht.
 
 Die Router-Firmware für den Zigbee-Chip geht genauso, mit einer eigenen Adresse, zum Beispiel `https://homeassistant.local:8123/local/zigbee.bin`. Die Datei muss Version 26.10.0.2 oder neuer sein. Das Schreiben dauert ein bis zwei Minuten, so lange ist der Router aus. Sein Netz behält er. Scheitert es fünfmal, bleibt der Chip leer, dann die Datei unter **Zigbee > Zigbee-Chip flashen** noch einmal einspielen.
 
@@ -185,8 +197,8 @@ Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
 
 ## 11. Grenzen
 
-- Die Helligkeit ist ohne Abgleich ein Rohwert, kein Wert in Lux.
-- Weboberfläche und MQTT sind nicht verschlüsselt, Updates prüft das Gateway noch nicht auf eine Signatur. Setze ein Web-Passwort.
+- Die Werte in Lux sind noch ungenau, siehe [Helligkeit in Lux](#helligkeit-in-lux).
+- Weboberfläche und MQTT sind nicht verschlüsselt. Setze ein Web-Passwort: Wer in die Weboberfläche kommt, kann auch eine Firmware ohne Unterschrift einspielen.
 - Der Zigbee-Chip kann nur Router, nicht Koordinator.
 - Ein Mikrofon ist nicht eingebaut.
 
@@ -199,6 +211,8 @@ Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
 | Web-Passwort vergessen | Taste 10 Sekunden halten, danach WLAN neu einrichten |
 | "Das Gateway kennt diese Adresse nicht" | IP-Adresse statt des Namens benutzen oder ein Web-Passwort setzen |
 | Home Assistant fragt nach einem Schlüssel | Dialog schließen, ESPHome von Hand mit IP-Adresse und Port 6053 hinzufügen. Ist der Schlüssel verloren: **Einstellungen > Schlüssel löschen** |
+| Update: "github.com ist nicht erreichbar" oder "Name github.com nicht gefunden" | Das Gateway braucht dafür Internet. Im Router prüfen, ob es gesperrt ist (Kindersicherung) |
+| Update: "Die Unterschrift der Firmware ist falsch" | Noch einmal versuchen. Bleibt es dabei, nicht installieren und im Repo ein Issue öffnen |
 | Keine Sprachausgabe | interne URL und TLS-Profil in Home Assistant prüfen, siehe [Home Assistant](#8-home-assistant) |
 | Zigbee-Zustand "meldet sein Netz aber nicht" | Router-Firmware ist älter als 26.10.0.1, neu bauen und flashen |
 | Zigbee-Firmware "neuer ist ..." | Router-Firmware neu bauen und flashen, ohne "Zigbee-Netz löschen". Das ist nicht dringend, solange der Router läuft |

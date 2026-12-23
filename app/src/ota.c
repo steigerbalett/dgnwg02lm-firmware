@@ -24,6 +24,7 @@ static struct partition_entry *target;
 static uint32_t ota_total, ota_off;
 static uint8_t hdr_buf[HDR_LEN];
 static int busy;		/* stays set once another bank is active */
+static const uint8_t *key;	/* the firmware needs a signature for this one */
 
 /* Text that tells for which device a firmware is. The other checks also let
  * firmware for other devices with the same chip pass, and that would have no
@@ -84,12 +85,13 @@ static int check_header(const uint8_t *h, uint32_t total, char *msg, int msglen)
 	return 0;
 }
 
-/* The flash keeps the chip busy. After every 64 KB the others have a turn. */
+/* The flash and the decryption keep the chip busy. After every 4 KB the others have
+ * a turn, first of all the web page, which waits for the progress. */
 static void rest(uint32_t at, uint32_t len)
 {
-	if ((at ^ (at + len)) >> 16) {
+	if ((at ^ (at + len)) >> 12) {
 		alive_feed();
-		os_thread_sleep(os_msec_to_ticks(1));
+		os_thread_sleep(os_msec_to_ticks(2));
 	}
 }
 
@@ -162,9 +164,17 @@ int ota_begin(uint32_t total, char *msg, int msglen)
 		return -1;
 	}
 	busy = 1;
+	key = NULL;
 	ota_total = total;
 	ota_off = 0;
 	return 0;
+}
+
+/* after ota_begin(): only with a signature. Until that is checked the bank has no
+ * header, so whatever breaks off, nothing ever starts from there. */
+void ota_need(const uint8_t *public_key)
+{
+	key = public_key;
 }
 
 int ota_data(const uint8_t *data, uint32_t len, char *msg, int msglen)
@@ -193,8 +203,8 @@ int ota_data(const uint8_t *data, uint32_t len, char *msg, int msglen)
 			snprintf(msg, msglen, "Loeschen fehlgeschlagen");
 			return -1;
 		}
-		if (flash_drv_write(fl, hdr_buf, HDR_LEN, fd.fl_start) !=
-		    WM_SUCCESS) {
+		if (!key && flash_drv_write(fl, hdr_buf, HDR_LEN, fd.fl_start)
+		    != WM_SUCCESS) {
 			snprintf(msg, msglen, "Schreiben bei 0 fehlgeschlagen");
 			return -1;
 		}
@@ -255,6 +265,31 @@ static int verify_flash(char *msg, int msglen)
 	return 0;
 }
 
+#ifndef DGW_MINI
+/* what has arrived, for sign.c */
+static int read_new(uint8_t *b, uint32_t n, uint32_t at)
+{
+	if (flash_drv_read(fl, b, n, fd.fl_start + at) != WM_SUCCESS)
+		return -1;
+	if (at < HDR_LEN)
+		memcpy(b, hdr_buf + at, n < HDR_LEN - at ? n : HDR_LEN - at);
+	return 0;
+}
+
+static int check_signature(char *msg, int msglen)
+{
+	int rc = sign_check(ota_total, read_new, key);
+
+	if (rc != SIGN_OK)
+		snprintf(msg, msglen, "%s", rc == SIGN_NONE ?
+			 "Die Firmware ist nicht unterschrieben" :
+			 "Die Unterschrift der Firmware ist falsch");
+	else if (flash_drv_write(fl, hdr_buf, HDR_LEN, fd.fl_start) == WM_SUCCESS)
+		return 0;
+	return -1;
+}
+#endif
+
 int ota_end(char *msg, int msglen)
 {
 	if (!busy)
@@ -266,7 +301,11 @@ int ota_end(char *msg, int msglen)
 		return -1;
 	}
 	msg[0] = 0;
-	if (verify_flash(msg, msglen) < 0) {
+	if (
+#ifndef DGW_MINI
+	    (key && check_signature(msg, msglen) < 0) ||
+#endif
+	    verify_flash(msg, msglen) < 0) {
 		if (!msg[0])
 			snprintf(msg, msglen, "Pruefung fehlgeschlagen");
 		ota_abort();

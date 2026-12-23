@@ -513,6 +513,7 @@ static void send_update(struct client *c, int what)
 	w_str(7, update_latest(what));
 	w_str(8, what == UPD_GW ? "Gateway-Firmware" : "Zigbee-Firmware");
 	w_str(9, update_result(what));
+	w_str(10, update_notes(what));
 	end(c, M_S_UPDATE);
 }
 
@@ -1143,7 +1144,7 @@ static void step(int ls)
 
 		diff = diff < 0 ? -diff : diff;
 		lux = now - lux_ms > 60000 ||
-		      (now - lux_ms > 5000 && diff > 5 + lux_sent / 10);
+		      (now - lux_ms > 5000 && diff > 1 + lux_sent / 10);
 		if (lux) {
 			lux_sent = lux_value;
 			lux_ms = now;

@@ -17,7 +17,7 @@ static void sec(int n) { first = -1; for (int i = 0; i < n; i++) { now += 1000; 
 static void link(int up) { guard_link(up); if (!up) ha = 0; }
 static void fresh(void) { link(1); ha = 1; tone_until = 0; tones = 0; sec(400); }
 int main(void) {
-	cfg = (struct dgw_cfg){ .ha_direct = 1, .volume = 60, .night_lux = 10, .night_led = 20, .night_vol = 40, .warn_wlan = 60, .warn_ha = 600, .warn_sec = 10, .warn_tone = "alarm" };
+	cfg = (struct dgw_cfg){ .ha_direct = 1, .volume = 60, .night_lx = 10, .night_led = 20, .night_vol = 40, .warn_wlan = 60, .warn_ha = 600, .warn_sec = 10, .warn_tone = "alarm" };
 	uint32_t start[2] = { 1000, 4294967295u - 700000 };
 	room = 0; now = 1000; sec(100); EXPECT(!night_active() && night_percent(20) == 100, "Nachtmodus aus: nie Nacht");
 	for (int k = 0; k < 2; k++) { printf("--- Uhr beginnt bei %u\n", start[k]); now = start[k]; cfg.night = 1; room = 200; sec(60);
@@ -46,7 +46,7 @@ int main(void) {
 	  button_press(2); button_press(3); EXPECT(!led_state.on && applied == 2 && !strcmp(event, "double"), "  doppelt schaltet nicht"); led_state = (struct led_state){ 0 }; button_press(1); EXPECT(led_state.on && led_state.bri == 255 && led_state.r == 255 && led_state.g == 255 && led_state.b == 255, "  nie benutzt: weiss und voll statt unsichtbar");
 	  cfg.warn = 1; cfg.warn_sec = 600; fresh(); link(0); sec(70); EXPECT(warn_led && siren_active() && button_ends() && !siren_active(), "Warnung mit Ton: ein Druck beendet beides"); sec(5); EXPECT(!warn_led, "  Licht aus"); link(1); ha = 1; cfg.warn = 0; sec(60); }
 	/* Nacht mit abgeglichenem Sensor: Rohwert 100 = 500 lx */
-	{ cfg.night = 1; cfg.lux_raw = 100; cfg.lux_ref = 500; cfg.night_lux = 50; room = 100; ring = 0; sec(40); EXPECT(!night_active(), "Abgleich: 500 lx sind Tag"); room = 9; sec(35); EXPECT(night_active(), "  45 lx sind Nacht, Grenze 50 lx"); room = 30; sec(35); EXPECT(!night_active(), "  150 lx sind Tag"); cfg.lux_raw = cfg.lux_ref = 0; cfg.night = 0; }
+	{ cfg.night = 1; cfg.lux_raw = 100; cfg.lux_ref = 500; cfg.night_lx = 50; room = 100; ring = 0; sec(40); EXPECT(!night_active(), "Abgleich: 500 lx sind Tag"); room = 9; sec(35); EXPECT(night_active(), "  45 lx sind Nacht, Grenze 50 lx"); room = 30; sec(35); EXPECT(!night_active(), "  150 lx sind Tag"); cfg.lux_raw = cfg.lux_ref = 0; cfg.night = 0; }
 	/* Taktgeber fuer die Pin-Suche */
 	printf(fails ? "%d FEHLER\n" : "ALLE TESTS OK\n", fails); return fails != 0;
 }

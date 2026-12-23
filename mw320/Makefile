@@ -9,7 +9,11 @@ AWS ?= $(FREMD)/amazon-freertos
 KERNEL ?= $(FREMD)/FreeRTOS-Kernel
 LWIP ?= $(FREMD)/lwip
 MQTT ?= $(FREMD)/paho.mqtt.embedded-c
-VERSION ?= 0.8.3
+VERSION ?= 0.9.0
+# updates from the releases of this repo, only with the public key for their signature
+# (tools/signieren.py). The tests have a key of their own.
+REPO ?= steigerbalett/dgnwg02lm-firmware
+SIGN_KEY ?= $(if $(EMU),tests/test_key.h,$(wildcard ../app/src/sign_key.h))
 CROSS ?= arm-none-eabi-
 # the image contains a date: that of the last change, so that everybody gets the same file
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%at -- ../app . 2>/dev/null)
@@ -28,7 +32,7 @@ OUT := out/$(NAME)
 
 # ---- sources ----
 ifdef INITIAL
-APPSRC := $(addprefix $(APP)/src/,main.c cfg.c led.c sensor.c web.c ota.c layout.c rescue.c alive.c setup.c \
+APPSRC := $(addprefix $(APP)/src/,main.c cfg.c led.c sensor.c lux.c web.c ota.c layout.c rescue.c alive.c setup.c \
 	name.c util.c)
 else
 APPSRC := $(wildcard $(APP)/src/*.c) $(wildcard $(APP)/bearssl/src/*/*.c)
@@ -64,7 +68,8 @@ COMMON := $(CPU) -Os -g -std=gnu11 -ffunction-sections -fdata-sections -fno-stri
 	-include $(SRC)/incl/autoconf.h $(INC)
 # no names of folders of this PC in the image
 COMMON += $(foreach d,$(AWS) $(KERNEL) $(LWIP) $(MQTT),-fmacro-prefix-map=$(d)/=)
-OWNFLAGS := -Wall -DDGW_VERSION='"$(VERSION)"' $(if $(INITIAL),-DDGW_MINI) \
+OWNFLAGS := -Wall -DDGW_VERSION='"$(VERSION)"' $(if $(INITIAL),-DDGW_MINI) -DDGW_REPO='"$(REPO)"' \
+	$(if $(SIGN_KEY),-DDGW_SIGN_KEY='"$(abspath $(SIGN_KEY))"') \
 	-I$(APP)/src -I$(APP)/bearssl/inc -I$(APP)/bearssl/src
 LD := $(SDK)/build/toolchains/arm_gcc/mw300-xip.ld
 LDFLAGS := $(CPU) -nostartfiles -specs=nosys.specs -T$(LD) \
@@ -91,7 +96,7 @@ $(OUT)/own $(OUT)/sdk:
 
 # other options: build everything again
 $(OUT)/flags: FORCE | $(OUT)/own $(OUT)/sdk
-	@python3 tools/merken.py $@ $(NAME) $(VERSION) $(SOURCE_DATE_EPOCH)
+	@python3 tools/merken.py $@ $(NAME) $(VERSION) $(SOURCE_DATE_EPOCH) $(REPO) $(SIGN_KEY)
 
 $(OUT)/wlanfw.bin: tools/wlanfw.py | $(OUT)/own
 	python3 tools/wlanfw.py $(wildcard $(SDK)/wifi-firmware/mw30x/*.bin) $@

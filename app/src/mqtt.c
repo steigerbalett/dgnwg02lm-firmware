@@ -260,6 +260,7 @@ void mqtt_publish_state(void)
 	for (i = 0; i < UPD_N; i++) {
 		char p[8] = "null";
 		int pct = update_percent(i);
+		const char *page = update_notes(i);
 
 		if (!update_url(i)[0] || !update_installed(i)[0])
 			continue;
@@ -268,9 +269,12 @@ void mqtt_publish_state(void)
 		pub_fmt(T("dgw/%s/%s", dev_id, upd_topic[i]), 1,
 			"{\"installed_version\":\"%s\","
 			"\"latest_version\":\"%s\",\"title\":\"%s\","
+			"\"release_url\":%s%s%s,"
 			"\"in_progress\":%s,\"update_percentage\":%s}",
 			update_installed(i), update_latest(i),
 			i == UPD_GW ? "Gateway-Firmware" : "Zigbee-Firmware",
+			page[0] ? "\"" : "", page[0] ? page : "null",
+			page[0] ? "\"" : "",
 			pct >= 0 ? "true" : "false", p);
 	}
 	PUB_UNLOCK();
@@ -646,7 +650,7 @@ static void mqtt_main(os_thread_arg_t arg)
 			if (lux_value >= 0 &&
 			    (now - last_lux > 60000 ||
 			     (now - last_lux > 5000 &&
-			      abs(lux_value - last_lux_val) > 5 + last_lux_val / 10))) {
+			      abs(lux_value - last_lux_val) > 1 + last_lux_val / 10))) {
 				PUB_LOCK();
 				pub_fmt(T("dgw/%s/lux", dev_id), 0, "%d", lux_value);
 				PUB_UNLOCK();

@@ -1,4 +1,4 @@
-/* Series of measurements for the light sensor, only in 0.8.x. The web page saves them
+/* Series of measurements for the light sensor, until its curve is known. The web page saves them
  * together with the value of a lux meter, so that a later version can know the curve of the
  * sensor. Measures with all three gains of the ADC and over whole periods of a flickering
  * lamp (100 Hz). To remove it: this file, luxtest_* in sensor.c, web.c and dgw.h, and the

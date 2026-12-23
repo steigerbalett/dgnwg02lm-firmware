@@ -13,18 +13,18 @@ Der LED-Ring wird zur Lampe, der Lautsprecher zur Sirene und spricht Ansagen, de
 
 ## Stand
 
-0.8.3 ist die erste Fassung in diesem Repo. Am Gerät bestätigt sind Start, WLAN, Weboberfläche und Ton. Alles andere läuft als fertiger ARM-Code im Emulator, mit dieser Fassung ist es am Gerät noch nicht geprüft.
+Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Messung am Lichtsensor. Alles andere läuft als fertiger ARM-Code im Emulator, das Update von GitHub gegen einen nachgebauten Server. Am Gerät ist es noch nicht geprüft.
 
 ## Funktionen
 
 - **Licht:** RGB-Ring mit Dauerlicht, Blinken, Schnelles Blinken, Flash, Pulsieren, SOS und Regenbogen. Der Zustand übersteht einen Neustart
 - **Ton:** 14 eingebaute Töne, bis zu 8 eigene mit je 41 Sekunden (Upload im Browser; 7, sobald eine Firmware über 600 KB eingespielt wurde), Sprachausgabe von Home Assistant
-- **Sensoren:** Helligkeit (auf Wunsch in Lux abgeglichen), Taster (einfach, doppelt, lang), Zigbee-Netz, Diagnosewerte
+- **Sensoren:** Helligkeit in Lux (vorläufige Werte, auf Wunsch abgeglichen), Taster (einfach, doppelt, lang), Zigbee-Netz, Diagnosewerte
 - **Taster ohne Home Assistant:** beendet Alarmtöne, schaltet auf Wunsch das Licht
 - **Home Assistant:** direkt über das Protokoll von ESPHome (verschlüsselt) oder über MQTT mit Discovery
 - **Weboberfläche:** Licht, Ton, Zigbee, Einstellungen, Updates, Passwortschutz, Sicherung der Einstellungen, Werkseinstellungen
 - **WLAN:** Einrichtungs-WLAN mit Captive Portal, öffnet sich auch, wenn das eigene WLAN länger fehlt. Hostname einstellbar
-- **Updates:** im Browser oder aus Home Assistant mit einer Datei im Heimnetz, auch für den Zigbee-Chip. Zwei Bänke, Prüfung vor dem Umschalten, automatischer Rückfall auf die vorige Firmware
+- **Updates:** Das Gateway findet neue Releases auf GitHub selbst und installiert sie auf Wunsch, mit geprüfter Signatur. Außerdem im Browser oder von einer eigenen Adresse, auch für den Zigbee-Chip. Zwei Bänke, Prüfung vor dem Umschalten, automatischer Rückfall auf die vorige Firmware
 - **Zigbee:** Der JN5169 lässt sich über die Weboberfläche flashen und anlernen
 - **Optional, zuerst aus:** Nachtmodus nach Helligkeit, Warnung bei Ausfall von WLAN oder Home Assistant
 - **Initial-Version:** nur WLAN-Einrichtung und Update, für das erste Flashen per SWD
@@ -93,7 +93,8 @@ Die Weboberfläche liegt in `app/web/*.html`. Nach Änderungen `python3 tools/ma
 - **Release:** Jeder Push wird gebaut und getestet. Steht in `mw320/Makefile` eine `VERSION`, die es noch nicht als Release gibt, entsteht auf dem Hauptzweig von selbst eins. Der Text kommt aus dem Abschnitt der Version in `CHANGELOG.md`.
 - **Sicherheit:** Jede Woche und bei jedem Push prüfen CodeQL den eigenen Code und Gitleaks auf hochgeladene Passwörter. Neue Fassungen und bekannte Lücken der fremden Teile (`mw320/fremd.json`) meldet wöchentlich ein Issue. Lücken, die die Firmware nicht betreffen, kommen mit Begründung in `mw320/fremd-geprueft.json`, zum Beispiel `{"CVE-2020-1234": "SNMP wird nicht benutzt"}`.
 - **Dependabot** schlägt neue Fassungen der Actions und der Python-Pakete für die Tests als Pull Request vor.
-- **Signatur:** `tools/signieren.py schluessel <Ordner>` erzeugt ein Schlüsselpaar. Mit dem privaten Schlüssel als Secret `SIGNIERSCHLUESSEL` signiert der Ablauf jedes Release. Das Gateway prüft die Signatur erst ab 0.9.1.
+- **Signatur:** `tools/signieren.py schluessel <Ordner>` erzeugt ein Schlüsselpaar. Mit dem privaten Schlüssel als Secret `SIGNIERSCHLUESSEL` signiert der Ablauf jedes Release. Der öffentliche steht in `app/src/sign_key.h` und ist Teil der Firmware. Fehlt eins von beiden, bricht der Ablauf vor dem Release ab.
+- **Eigener Fork:** eigenes Schlüsselpaar erzeugen (vorher `app/src/sign_key.h` löschen) und `REPO` in `mw320/Makefile` ändern. Die Gateways suchen dann in deinem Repo. Ohne `sign_key.h` entsteht eine Firmware, die nicht auf GitHub sucht.
 
 ## Tests
 
@@ -103,7 +104,7 @@ DGW_PYTHON=$PWD/../venv/bin/python tests/host/run.sh "$PWD/mw320/out/dgw/dgw.bin
 DGW_PYTHON=$PWD/../venv/bin/python tests/host/swd.sh "$PWD/mw320/out"
 ```
 
-- `run.sh` übersetzt den Quelltext für den PC und prüft jeden Teil einzeln, dazu die Verbindung mit der Bibliothek von Home Assistant und die Signatur.
+- `run.sh` übersetzt den Quelltext für den PC und prüft jeden Teil einzeln, dazu die Verbindung mit der Bibliothek von Home Assistant, die Signatur und die Updates von einem nachgebauten GitHub (`tests/github.py`).
 - `swd.sh` prüft die SWD-Skripte gegen einen nachgebauten Chip.
 - Der fertige ARM-Code läuft in einem Emulator, siehe [mw320/README.md](mw320/README.md#tests). Vor jeder Weitergabe ausführen: Die Tests auf dem PC sehen Fehler nicht, die es nur auf dem Chip gibt.
 - `sim.c` und `sim_ha.c` sind Simulatoren für die Weboberfläche und für Home Assistant.
@@ -126,7 +127,8 @@ DGW_PYTHON=$PWD/../venv/bin/python tests/host/swd.sh "$PWD/mw320/out"
 ## Sicherheit
 
 - Setze ein Web-Passwort mit mindestens 8 Zeichen. Es schützt die Weboberfläche und das Einrichtungs-WLAN. Ohne gilt dort `gateway2setup`, und das steht hier.
-- Weboberfläche und MQTT sind nicht verschlüsselt. Das Gateway prüft bei Updates noch keine Signatur.
+- Weboberfläche und MQTT sind nicht verschlüsselt.
+- Firmware von GitHub spielt das Gateway nur ein, wenn sie mit dem Schlüssel des Projekts signiert und neuer als die laufende ist. Vorher kann aus der anderen Bank nichts starten. Dateien aus dem Browser und von einer eigenen Adresse prüft es nicht auf eine Signatur.
 - Das Gateway gehört ins Heimnetz, nicht ins Internet.
 
 ## Flash-Aufteilung
@@ -145,7 +147,7 @@ DGW_PYTHON=$PWD/../venv/bin/python tests/host/swd.sh "$PWD/mw320/out"
 
 Das Vergrößern macht `app/src/layout.c` vor dem Einspielen. Ein eigener Ton auf dem ersten Platz zieht dabei auf einen freien um.
 
-Einstellungen liegen im psm unter dem Modul `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lux, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_url, upd_zb, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz). Die WLAN-Daten stehen im Modul `network`.
+Einstellungen liegen im psm unter dem Modul `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, upd_url, upd_zb, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz). Die WLAN-Daten stehen im Modul `network`.
 
 ## Lizenz und Quelle
 

@@ -19,6 +19,10 @@ static int run(const uint8_t *img, long n, int maxchunk, char *msg) {
 	return ota_end(msg, 160);
 }
 int fails;
+/* sign.c selbst prueft test_sign.py. Hier: Es bekommt genau die Datei, und solange es nicht zustimmt, hat die Bank keinen Kopf */
+static const uint8_t *want; static int sign_rc, sign_ok, headless; static const uint8_t pub[65] = { 4 };
+void sign_look(uint32_t bank) { headless = 1; for (int i = 0; i < 200; i++) headless &= FL[bank + i] == 0xff; }
+int sign_check(uint32_t len, int (*read)(uint8_t *b, uint32_t n, uint32_t at), const uint8_t *key) { static uint8_t b[512]; uint32_t a, n; sign_ok = key == pub; for (a = 0; a < len; a += n) { n = len - a < 512 ? len - a : 512; sign_ok &= !read(b, n, a) && !memcmp(b, want + a, n); } sign_ok &= !read(b, 8, 196) && !memcmp(b, want + 196, 8); sign_look(other()); return sign_rc; }
 #define EXPECT(c, ...) do { if (!(c)) { fails++; printf("FAIL: "); printf(__VA_ARGS__); printf("\n"); } else { printf("ok:   "); printf(__VA_ARGS__); printf("\n"); } } while (0)
 /* Kennung ueberall unkenntlich machen und die Pruefsummen der Segmente neu rechnen */
 static void foreign(uint8_t *b, long n) {
@@ -106,6 +110,14 @@ int main(int argc, char **argv) {
 	memset(FL + other(), 0xff, 16); before = boot2();
 	rc = fw_switch_to_other(msg, 160);
 	EXPECT(rc != 0 && boot2() == before, "leere andere Bank -> kein Wechsel (%s)", msg);
+	/* Update von GitHub: braucht eine Unterschrift */
+	fresh(img, n, 0); want = img;
+	for (int k = 0; k < 5; k++) { uint32_t o = other(); long off = 0, stop = k == 4 ? n - 1 : n; sign_rc = k == 0 ? SIGN_NONE : k == 1 ? SIGN_WRONG : SIGN_OK; sign_ok = headless = 0; fl_writes = 0; rc = ota_begin(n, msg, 160); ota_need(pub);
+		while (!rc && off < stop) { int c = 1 + rand() % 1460; if (c > stop - off) c = stop - off; rc = ota_data(img + off, c, msg, 160); off += c; }
+		if (k == 2) { sign_look(o); EXPECT(!rc && headless, "alles da, noch nicht geprueft: aus der Bank startet nichts"); ota_abort(); rc = fw_switch_to_other(msg, 160); EXPECT(rc && boot2() != o, "  auch nicht nach einem Abbruch (%s)", msg); continue; }
+		rc = ota_end(msg, 160); if (k == 3) { EXPECT(!rc && sign_ok && headless && boot2() == o && !memcmp(FL + o, img, n), "Unterschrift gueltig: eingespielt (%s)", msg); ota_restart(); continue; }
+		if (k < 2) EXPECT(sign_ok, "geprueft wird genau die Datei, der Anfang aus dem RAM"); sign_look(o); EXPECT(rc && headless && boot2() != o && fw_switch_to_other(msg, 160), "%s: abgelehnt, die Bank bleibt leer (%s)", k == 4 ? "unvollstaendig" : k ? "Unterschrift falsch" : "nicht unterschrieben", msg); }
+	fresh(img, n, 0); sign_rc = SIGN_WRONG; sign_ok = 0; rc = run(img, n, 1460, msg); EXPECT(!rc && !sign_ok, "Datei aus dem Browser: braucht keine");
 	free(bad); grow(img, n);
 	printf("%s\n", fails ? "FEHLER" : "ALLE OTA-TESTS OK");
 	return fails != 0;

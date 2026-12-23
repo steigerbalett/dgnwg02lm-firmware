@@ -32,7 +32,7 @@ static volatile int state;
 static volatile int have_next;
 static char job_url[CFG_URL];
 static uint32_t job_peer;
-static volatile int job;	/* 1 = look for an update, 2 = install it */
+static volatile int job;	/* STREAM_LOOK and so on, 0 = nothing */
 static int started_up;
 
 static char last[96] = "noch nichts abgespielt";	/* for the web page */
@@ -77,6 +77,9 @@ static uint8_t nbuf[1460];
 static int npos, nlen, sock;
 static struct tls *tls;	/* NULL = plain HTTP */
 static int chunked, left;	/* bytes left in the chunk, -1 = to the end */
+static int speech;		/* the server is Home Assistant */
+#define MOVED 2048		/* the addresses at GitHub have about 900 */
+static char *moved;		/* where the file is instead, from the heap */
 
 static int fail(const char *why)
 {
@@ -221,13 +224,70 @@ static int body_copy(uint8_t *o, uint32_t n, const uint8_t **p, int *have)
 	return 0;
 }
 
-#define NO_SERVER "Home Assistant ist unter seiner internen URL nicht erreichbar"
-
-static int open_url(const char *url, uint32_t peer)
+static void hang_up(void)
 {
-	static char host[80], line[160], rq[STREAM_URL + 160];
+	if (tls)
+		tls_close(tls);
+	tls = NULL;
+	if (sock >= 0)
+		lwip_close(sock);
+	sock = -1;
+}
+
+/* name of the header line in lower case, returns its value */
+static char *header(char *line)
+{
+	char *p = line;
+
+	for (; *p && *p != ':'; p++)
+		*p |= 0x20;
+	while (*p == ':' || *p == ' ')
+		p++;
+	return p;
+}
+
+static int fail_host(const char *what, const char *host)
+{
+	static char why[sizeof(last)];
+
+	snprintf(why, sizeof(why), what, host);
+	return fail(why);
+}
+
+static int no_server(const char *host)
+{
+	return speech ? fail("Home Assistant ist unter seiner internen URL "
+			     "nicht erreichbar") :
+			fail_host("%s ist nicht erreichbar", host);
+}
+
+/* the header after a 301, 302 ... */
+static int read_moved(void)
+{
+	char *p;
+	int n;
+
+	if (!moved && !(moved = os_mem_alloc(MOVED)))
+		return fail("zu wenig Speicher");
+	while ((n = get_line(moved, MOVED)) > 0) {
+		p = header(moved);
+		if (strncmp(moved, "location:", 9))
+			continue;
+		if (n == MOVED - 1)
+			return fail("Adresse zu lang");
+		memmove(moved, p, strlen(p) + 1);
+		return 1;
+	}
+	return fail("Weiterleitung ohne Adresse");
+}
+
+/* 0 = the body comes, 1 = the file is where "moved" says, -1 = error */
+static int request(const char *url, uint32_t peer)
+{
+	static char host[80], line[160];
 	struct sockaddr_in sa;
-	const char *p, *slash, *colon;
+	const char *p, *slash;
+	char *rq, *colon;
 	int n, code, https, port, nb = 1;
 	int len;
 
@@ -248,15 +308,10 @@ static int open_url(const char *url, uint32_t peer)
 	p = strrchr(host, '@');
 	if (p)
 		return fail("Adresse mit Anmeldung geht nicht");
-	len = snprintf(rq, sizeof(rq), "GET %s HTTP/1.1\r\nHost: %s\r\n"
-		       "User-Agent: DGNWG02LM/" DGW_VERSION "\r\n"
-		       "Connection: close\r\n\r\n", slash ? slash : "/", host);
-	if (len >= (int)sizeof(rq))
-		return fail("Adresse zu lang");
 	colon = strchr(host, ':');
 	if (colon) {
 		port = atoi(colon + 1);
-		host[colon - host] = 0;
+		*colon = 0;
 	}
 
 	memset(&sa, 0, sizeof(sa));
@@ -275,7 +330,7 @@ static int open_url(const char *url, uint32_t peer)
 		else if (peer)
 			sa.sin_addr.s_addr = peer;
 		else
-			return fail("Name nicht gefunden");
+			return fail_host("Name %s nicht gefunden", host);
 	}
 
 	sock = lwip_socket(AF_INET, SOCK_STREAM, 0);
@@ -284,7 +339,7 @@ static int open_url(const char *url, uint32_t peer)
 	lwip_ioctl(sock, FIONBIO, &nb);	/* so a dead server cannot block */
 	lwip_connect(sock, (struct sockaddr *)&sa, sizeof(sa));
 	if (wait_sock(sock, 1, 6000) < 0)
-		return fail(NO_SERVER);
+		return no_server(host);
 	nb = 0;
 	lwip_ioctl(sock, FIONBIO, &nb);
 	if (https) {
@@ -294,17 +349,33 @@ static int open_url(const char *url, uint32_t peer)
 				return fail("zu wenig Speicher");
 			if (n == BR_ERR_RECV_FATAL_ALERT +
 			    BR_ALERT_PROTOCOL_VERSION)
-				return fail("Home Assistant erlaubt nur TLS 1.3, "
-					    "dort Profil Intermediate v6 "
-					    "waehlen");
-			snprintf(line, sizeof(line), "https-Verbindung zu "
-				 "Home Assistant scheitert (Code %d)", n);
+				return speech ?
+					fail("Home Assistant erlaubt nur TLS 1.3, "
+					     "dort Profil Intermediate v6 "
+					     "waehlen") :
+					fail_host("%s erlaubt nur TLS 1.3", host);
+			snprintf(line, sizeof(line), "https-Verbindung zu %s "
+				 "scheitert (Code %d)", speech ?
+				 "Home Assistant" : host, n);
 			return fail(line);
 		}
 	}
-	if ((tls ? tls_write(tls, (uint8_t *)rq, len) :
-		   lwip_send(sock, rq, len, 0)) != len)
-		return fail(NO_SERVER);
+	/* the address can be long, "url" is not needed after this */
+	len = strlen(url) + 160;
+	rq = os_mem_alloc(len);
+	if (!rq)
+		return fail("zu wenig Speicher");
+	if (colon)
+		*colon = ':';
+	n = snprintf(rq, len, "GET %s HTTP/1.1\r\nHost: %s\r\n"
+		     "User-Agent: DGNWG02LM/" DGW_VERSION "\r\n"
+		     "Connection: close\r\n\r\n", slash ? slash : "/", host);
+	if (colon)
+		*colon = 0;
+	len = tls ? tls_write(tls, (uint8_t *)rq, n) : lwip_send(sock, rq, n, 0);
+	os_mem_free(rq);
+	if (len != n)
+		return no_server(host);
 
 	npos = nlen = 0;
 	chunked = 0;
@@ -313,25 +384,41 @@ static int open_url(const char *url, uint32_t peer)
 		return fail("keine Antwort");
 	p = strchr(line, ' ');
 	code = p ? atoi(p + 1) : 0;
+	if (code == 301 || code == 302 || code == 303 || code == 307 ||
+	    code == 308)
+		return read_moved();
 	while ((n = get_line(line, sizeof(line))) > 0) {
-		for (p = line; *p && *p != ':'; p++)
-			line[p - line] |= 0x20;	/* lower case */
+		p = header(line);
 		if (!strncmp(line, "content-length:", 15))
-			left = atoi(line + 15);
+			left = atoi(p);
 		else if (!strncmp(line, "transfer-encoding:", 18) &&
-			 strstr(line + 18, "chunked"))
+			 strstr(p, "chunked"))
 			chunked = 1;
 	}
 	if (n < 0)
 		return fail("Antwort unvollstaendig");
 	if (code != 200) {
-		snprintf(line, sizeof(line), "Home Assistant antwortet mit %d",
-			 code);
+		snprintf(line, sizeof(line), "%s antwortet mit %d",
+			 speech ? "Home Assistant" : host, code);
 		return fail(line);
 	}
 	if (chunked)
 		left = 0;
 	return 0;
+}
+
+/* goes on to where the server says, 0 = the body comes */
+static int open_url(const char *url, uint32_t peer)
+{
+	int n, rc;
+
+	for (n = 0; (rc = request(url, peer)) == 1; n++) {
+		if (n == 4)
+			return fail("zu viele Weiterleitungen");
+		hang_up();
+		url = moved;
+	}
+	return rc;
 }
 
 static uint32_t le(const uint8_t *b, int n)
@@ -440,14 +527,12 @@ static int load(void)
 	return started ? 0 : cancel ? 0 : have < 0 ? -1 : fail("leere Datei");
 }
 
-static void hang_up(void)
+static void done(void)
 {
-	if (tls)
-		tls_close(tls);
-	tls = NULL;
-	if (sock >= 0)
-		lwip_close(sock);
-	sock = -1;
+	hang_up();
+	if (moved)
+		os_mem_free(moved);
+	moved = NULL;
 }
 
 /* download for update.c */
@@ -457,10 +542,11 @@ static void run_job(void)
 	const char *why = "";
 	const uint8_t *p;
 	uint32_t peer;
-	int install, n, rc;
+	int what, install, n, rc;
 
 	os_mutex_get(&req_mutex, OS_WAIT_FOREVER);
-	install = job == 2;
+	what = job;
+	install = what == STREAM_INSTALL;
 	strcpy(url, job_url);
 	peer = job_peer;
 	job = 0;
@@ -471,7 +557,12 @@ static void run_job(void)
 	os_mutex_put(&req_mutex);
 	strcpy(keep, last);	/* that one is about the speech */
 	sock = -1;
-	if (open_url(url, peer) < 0) {
+	speech = 0;
+	if (what == STREAM_WHERE) {
+		rc = request(url, peer);
+		update_moved(rc == 1 ? moved : "");
+		why = rc >= 0 ? NULL : cancel ? "" : last;
+	} else if (open_url(url, peer) < 0) {
 		why = cancel ? "" : last;
 	} else if (update_open(install, chunked ? -1 : left) == 0) {
 		while ((n = body(&p)) > 0)
@@ -482,7 +573,7 @@ static void run_job(void)
 		else if (n < 0 && !cancel)
 			why = "Verbindung unterbrochen";
 	}
-	hang_up();
+	done();
 	update_close(install, why);
 	strcpy(last, keep);
 }
@@ -509,11 +600,12 @@ static void stream_main(os_thread_arg_t arg)
 		eof = 0;
 		st_bytes = st_empty = 0;
 		sock = -1;
+		speech = 1;
 		state = cur.announce ? STREAM_ANNOUNCE : STREAM_PLAY;
 		snprintf(last, sizeof(last), "ok");
 		ha_state_changed();
 		rc = load();
-		hang_up();
+		done();
 		eof = 1;
 		while (playing)
 			os_thread_sleep(os_msec_to_ticks(20));
@@ -563,17 +655,17 @@ void stream_play(const char *url, int announce, uint32_t peer)
 }
 
 /* loads a file for update.c */
-void stream_update(const char *url, int install, uint32_t peer)
+void stream_update(const char *url, int what, uint32_t peer)
 {
 	if (!started_up) {
-		update_close(install, "noch nicht bereit");
+		update_close(what == STREAM_INSTALL, "noch nicht bereit");
 		return;
 	}
 	os_mutex_get(&req_mutex, OS_WAIT_FOREVER);
 	strncpy(job_url, url, sizeof(job_url) - 1);
 	job_peer = peer;
-	job = install ? 2 : 1;
-	if (install)
+	job = what;
+	if (what == STREAM_INSTALL)
 		cancel = 1;	/* ends what is playing */
 	os_mutex_put(&req_mutex);
 	os_semaphore_put(&sem);

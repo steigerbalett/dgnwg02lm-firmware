@@ -1,4 +1,4 @@
-/* lwIP-Aufrufe auf echte Sockets abgebildet, fuer sim_ha.c. Port 80 -> 8180. */
+/* lwIP-Aufrufe auf echte Sockets abgebildet, fuer sim_ha.c. Port 80 -> 8180. GitHub: Port 443 -> 8443, bei tests/github.py */
 #include <stdint.h>
 #include <string.h>
 #include <errno.h>
@@ -11,7 +11,7 @@
 #include <sys/ioctl.h>
 #include <sys/time.h>
 struct lw { int fam; uint16_t port; uint32_t ip; };
-static struct sockaddr_in to(const struct lw *l) { struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = l->port == htons(80) ? htons(8180) : l->port, .sin_addr.s_addr = l->ip }; return a; }
+static struct sockaddr_in to(const struct lw *l) { struct sockaddr_in a = { .sin_family = AF_INET, .sin_port = l->port == htons(80) ? htons(8180) : l->port == htons(443) ? htons(8443) : l->port, .sin_addr.s_addr = l->ip }; return a; }
 static void from(struct lw *l, const struct sockaddr_in *a) { l->fam = 2; l->port = a->sin_port; l->ip = a->sin_addr.s_addr; }
 static int fl(int f) { return MSG_NOSIGNAL | (f & 8 ? MSG_DONTWAIT : 0); }
 int lwip_socket(int a, int t, int c) { return socket(AF_INET, t == 2 ? SOCK_DGRAM : SOCK_STREAM, 0); }
@@ -34,4 +34,4 @@ int lwip_setsockopt(int fd, int l, int o, const void *v, int n) {
 	if (l == 0 && o == 5) return setsockopt(fd, IPPROTO_IP, IP_MULTICAST_TTL, v, n);
 	return -1; }
 struct lwhost { char **list; };
-struct lwhost *lwip_gethostbyname(const char *n) { static struct lwhost h; struct hostent *e = gethostbyname(n); if (!e || e->h_addrtype != AF_INET) return 0; h.list = e->h_addr_list; return &h; }
+struct lwhost *lwip_gethostbyname(const char *n) { static struct lwhost h; struct hostent *e = gethostbyname(strstr(n, "github") ? "127.0.0.1" : n); if (!e || e->h_addrtype != AF_INET) return 0; h.list = e->h_addr_list; return &h; }

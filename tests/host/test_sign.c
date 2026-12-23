@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "../../app/src/sign.c"
-void alive_feed(void) {}
+void alive_feed(void) {} void os_thread_sleep(unsigned long t) {}
 static uint8_t file[1100000]; static uint32_t len;
 static int rd(uint8_t *b, uint32_t n, uint32_t at) { if (at + n > len) return -1; memcpy(b, file + at, n); return 0; }
 int main(int argc, char **argv) {

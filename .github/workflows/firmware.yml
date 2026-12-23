@@ -125,9 +125,10 @@ jobs:
         env:
           SIGNIERSCHLUESSEL: ${{ secrets.SIGNIERSCHLUESSEL }}
         run: |
-          if [ -z "$SIGNIERSCHLUESSEL" ]; then
-            echo "::notice::Ohne das Secret SIGNIERSCHLUESSEL ist die Firmware nicht signiert."
-            exit 0
+          # Gateways nehmen von GitHub nur signierte Firmware an, ein Release ohne waere fuer sie wertlos
+          if [ ! -f app/src/sign_key.h ] || [ -z "$SIGNIERSCHLUESSEL" ]; then
+            echo "::error::Zum Signieren fehlt app/src/sign_key.h oder das Secret SIGNIERSCHLUESSEL, siehe README, Abschnitt Releases."
+            exit 1
           fi
           sudo apt-get install -yq --no-install-recommends python3-cryptography
           for f in mw320/out/dgw/dgw.bin mw320/out/dgw-initial/dgw-initial.bin; do

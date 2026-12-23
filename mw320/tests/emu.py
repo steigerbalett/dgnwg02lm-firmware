@@ -4,7 +4,7 @@ die Treiber und das WLAN: fake_wlan.c gibt jedes Paket an eine virtuelle Netzwer
 Von dort reden der PC und der echte Client von Home Assistant mit dem Geraet.
 
 Braucht Linux mit /dev/net/tun und root, dazu pip install unicorn."""
-import collections, ctypes, fcntl, threading, hashlib, json, math, os, re, socket, struct, subprocess, sys, time, traceback, zlib
+import errno, collections, ctypes, fcntl, threading, hashlib, json, math, os, re, socket, struct, subprocess, sys, time, traceback, zlib
 
 NR = int(os.environ.get("DGW_NR", 0))           # mehrere Tests gleichzeitig: jeder hat seine Nummer
 STA, AP = f"dgw{NR}h", f"dgw{NR}e"              # Netzwerkkarten: Heimnetz, Einrichtungs-WLAN
@@ -23,7 +23,14 @@ def crc(b):
 
 def tap(name, ip):
     fd = os.open("/dev/net/tun", os.O_RDWR | os.O_NONBLOCK)
-    fcntl.ioctl(fd, 0x400454CA, struct.pack("16sH", name.encode(), 0x1002))     # TUNSETIFF, TAP ohne Kopf
+    for i in range(50):         # der Test davor gibt sein Netz manchmal erst nach einem Moment frei
+        try:
+            fcntl.ioctl(fd, 0x400454CA, struct.pack("16sH", name.encode(), 0x1002))     # TUNSETIFF, TAP ohne Kopf
+            break
+        except OSError as e:
+            if e.errno != errno.EBUSY or i == 49:
+                raise
+            time.sleep(0.2)
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     for call, a in ((0x8916, ip), (0x891C, "255.255.255.0")):                   # Adresse, Maske
         fcntl.ioctl(s, call, struct.pack("16sHH4s8x", name.encode(), socket.AF_INET, 0, socket.inet_aton(a)))

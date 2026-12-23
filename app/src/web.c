@@ -420,19 +420,20 @@ static void h_status(int fd)
 	n += snprintf(js + n, sizeof(js) - n,
 		      ",\"mqtt_pass_set\":%d,\"web_pass_set\":%d,"
 		      "\"volume\":%d,\"key_set\":%d,\"setup_auto\":%d,"
-		      "\"night\":%d,\"night_lux\":%d,\"night_led\":%d,"
+		      "\"night\":%d,\"night_lx\":%d,\"night_led\":%d,"
 		      "\"night_vol\":%d,\"btn_stop\":%d,\"btn_light\":%d,"
 		      "\"lux_raw\":%d,\"lux_ref\":%d,"
 		      "\"warn\":%d,\"warn_wlan\":%d,"
 		      "\"warn_ha\":%d,\"warn_sec\":%d,\"warn_tone\":",
 		      cfg.mqtt_pass[0] != 0, cfg.web_pass[0] != 0,
 		      cfg.volume, cfg.api_key_set, cfg.setup_auto, cfg.night,
-		      cfg.night_lux, cfg.night_led, cfg.night_vol,
+		      cfg.night_lx, cfg.night_led, cfg.night_vol,
 		      cfg.btn_stop, cfg.btn_light, cfg.lux_raw, cfg.lux_ref,
 		      cfg.warn,
 		      cfg.warn_wlan, cfg.warn_ha, cfg.warn_sec);
 	n += jstr(js + n, sizeof(js) - n, cfg.warn_tone);
-	n += snprintf(js + n, sizeof(js) - n, ",\"upd_url\":");
+	n += snprintf(js + n, sizeof(js) - n, ",\"upd_git\":%d,\"upd_url\":",
+		      cfg.upd_git);
 	n += jstr(js + n, sizeof(js) - n, cfg.upd_url);
 	n += snprintf(js + n, sizeof(js) - n, ",\"upd_zb\":");
 	n += jstr(js + n, sizeof(js) - n, cfg.upd_zb);
@@ -455,38 +456,29 @@ static void h_status(int fd)
 		n += jstr(js + n, sizeof(js) - n, update_result(i));
 		n += snprintf(js + n, sizeof(js) - n, "}");
 	}
-	n += snprintf(js + n, sizeof(js) - n, "]}");
+	n += snprintf(js + n, sizeof(js) - n, "],\"repo\":\"%s\",\"notes\":"
+		      "\"%s\"}", update_repo(), update_notes(UPD_GW));
 	if (n >= (int)sizeof(js))
 		n = sizeof(js) - 1;
 	send_resp(fd, 200, "application/json", js, n);
 }
 
-/* The light sensor in lux. lux_ref alone = so bright is it now, 0 = raw values.
- * With lux_raw both come from a saved file, there the limit of the night fits. */
+/* What a lux meter shows. lux_ref alone = now, 0 = only the curve of sensor.c. With
+ * lux_raw both come from a saved file. */
 static int set_lux(void)
 {
 	static char v[12];
-	int ref, raw = lux_smooth, old = cfg.night_lux;
+	int ref, raw = lux_smooth;
 
 	if (form_get((char *)body, "lux_ref", v, sizeof(v)) || !v[0])
 		return 0;
 	ref = cfg_int(atoi(v), 0, LUX_REF);
-	if (!form_get((char *)body, "lux_raw", v, sizeof(v))) {
-		cfg.lux_ref = ref;
-		cfg.lux_raw = cfg_int(atoi(v), 0, LUX_RAW);
-		return 0;
-	}
-	if (ref && (raw < 10 || led_lit()))
+	if (!form_get((char *)body, "lux_raw", v, sizeof(v)))
+		raw = atoi(v);
+	else if (ref && (raw < LUX_LOW || raw > LUX_HIGH || led_lit()))
 		return -1;
-	/* the same darkness as before */
-	if (cfg.lux_raw && cfg.lux_ref)
-		old = ((uint32_t)old * cfg.lux_raw + cfg.lux_ref / 2) /
-		      cfg.lux_ref;
-	cfg.lux_ref = ref;
-	cfg.lux_raw = ref ? raw : 0;
-	old = lux_cal(cfg_int(old, 1, LUX_RAW));
-	cfg.night_lux = cfg_int(old, 1, LUX_REF);
-	lux_value = lux_cal(raw);
+	cfg_lux(raw, ref);
+	lux_value = lux_cal(lux_smooth);
 	return 0;
 }
 
@@ -521,12 +513,13 @@ static void h_config(struct req *r)
 	const struct { const char *key; int *to, lo, hi; } num[] = {
 		{ "setup_auto", &cfg.setup_auto, 0, 1 },
 		{ "night", &cfg.night, 0, 1 },
-		{ "night_lux", &cfg.night_lux, 1, LUX_REF },
+		{ "night_lx", &cfg.night_lx, 1, LUX_REF },
 		{ "night_led", &cfg.night_led, 0, 100 },
 		{ "night_vol", &cfg.night_vol, 0, 100 },
 		{ "btn_stop", &cfg.btn_stop, 0, 1 },
 		{ "btn_light", &cfg.btn_light, 0, 1 },
 		{ "warn", &cfg.warn, 0, 1 },
+		{ "upd_git", &cfg.upd_git, 0, 1 },
 		{ "warn_wlan", &cfg.warn_wlan, 10, 600 },
 		{ "warn_ha", &cfg.warn_ha, 30, 7200 },
 		{ "warn_sec", &cfg.warn_sec, 0, 600 } };
@@ -539,7 +532,7 @@ static void h_config(struct req *r)
 		{ "upd_zb", "Die Adresse der Zigbee-Datei", CFG_URL } };
 	const struct { const char *key; char *to; } link[UPD_N] = {
 		{ "upd_url", cfg.upd_url }, { "upd_zb", cfg.upd_zb } };
-	int restart = 0, n, relist = 0;
+	int restart = 0, n, relist = 0, had[UPD_N], git = cfg.upd_git;
 	unsigned i;
 
 	if (read_small_body(r) < 0) {
@@ -573,10 +566,14 @@ static void h_config(struct req *r)
 		return;
 	}
 	if (set_lux() < 0) {
-		send_msg(r->fd, 400, 0, "Daf\303\274r ist es zu dunkel, oder der Ring "
-			 "leuchtet. Mach mehr Licht und schalte den Ring aus");
+		send_msg(r->fd, 400, 0, "Daf\303\274r ist es zu dunkel oder zu hell, "
+			 "oder der Ring leuchtet. Schalte ihn aus und "
+			 "\303\244ndere das Licht, bis der Rohwert zwischen "
+			 "250 und 4000 liegt");
 		return;
 	}
+	for (i = 0; i < UPD_N; i++)
+		had[i] = update_url(i)[0] != 0;
 #define FORM_STR(key, field)						\
 	do {								\
 		if (!form_get((char *)body, key, v, sizeof(v)) &&	\
@@ -629,10 +626,13 @@ static void h_config(struct req *r)
 	for (i = 0; i < UPD_N; i++)
 		if (!form_get((char *)body, link[i].key, url, sizeof(url)) &&
 		    strcmp(url, link[i].to)) {
-			relist |= !link[i].to[0] != !url[0];
 			strcpy(link[i].to, url);
 			update_changed(i);
 		}
+	if (git != cfg.upd_git && !cfg.upd_url[0])
+		update_changed(UPD_GW);
+	for (i = 0; i < UPD_N; i++)
+		relist |= had[i] != (update_url(i)[0] != 0);
 	if (relist)
 		ha_tones_changed();	/* the entity comes or goes */
 	cfg_save();

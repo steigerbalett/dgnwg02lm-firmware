@@ -65,7 +65,7 @@ struct dgw_cfg {
 	int confirmed;		/* 1 = this firmware has connected once */
 	int setup_auto;		/* setup WLAN when the home WLAN is gone */
 	int night;		/* quieter in a dark room: */
-	int night_lux;		/* below this value it is dark */
+	int night_lx;		/* below this value it is dark */
 	int night_led;		/* percent of the brightness */
 	int night_vol;		/* percent of the volume */
 	int warn;		/* light and sound when WLAN or HA is gone: */
@@ -74,11 +74,12 @@ struct dgw_cfg {
 	int warn_sec;		/* length of the sound, 0 = light only */
 	char warn_tone[24];
 	char hostname[CFG_HOST];	/* "" = with the MAC address */
-	char upd_url[CFG_URL];	/* firmware for the update from HA */
+	int upd_git;		/* looks for updates on GitHub */
+	char upd_url[CFG_URL];	/* or there, for example in HA */
 	char upd_zb[CFG_URL];	/* the same for the Zigbee chip */
 	int btn_stop;		/* the button ends a running siren */
 	int btn_light;		/* a short press switches the light */
-	int lux_raw, lux_ref;	/* this raw value is so many lux, 0 = raw */
+	int lux_raw, lux_ref;	/* this raw value is so many lux, 0 = curve */
 	char tz[CFG_STR];	/* time zone, set by Home Assistant */
 };
 extern struct dgw_cfg cfg;
@@ -86,9 +87,12 @@ void cfg_load(void);
 void cfg_save(void);
 void cfg_factory(void);		/* everything as new after a restart */
 void cfg_set_volume(int v);
+void cfg_lux(int raw, int ref);	/* 0, 0 = none */
 void cfg_set_confirmed(int v);
 int cfg_set_api_key(const uint8_t *key);
-#define LUX_RAW 4800		/* most the sensor can tell */
+#define LUX_TOP 5175		/* raw value, most the sensor can tell */
+#define LUX_LOW 250		/* between these it can be compared with */
+#define LUX_HIGH 4000		/* a lux meter */
 #define LUX_REF 100000		/* sunshine */
 #define cfg_int(v, lo, hi) ((v) < (lo) ? (lo) : (v) > (hi) ? (hi) : (v))
 
@@ -301,6 +305,7 @@ int layout_start(uint32_t bank);	/* the address of the bank that starts next */
 int ota_begin(uint32_t total, char *msg, int msglen);
 int ota_data(const uint8_t *data, uint32_t len, char *msg, int msglen);
 int ota_end(char *msg, int msglen);
+void ota_need(const uint8_t *public_key);	/* only with a signature */
 void ota_abort(void);
 int fw_switch_to_other(char *msg, int msglen);
 void fw_bank_info(char *out, int outlen);
@@ -311,7 +316,8 @@ enum { STREAM_IDLE, STREAM_PLAY, STREAM_ANNOUNCE };
 void stream_init(void);
 void stream_play(const char *url, int announce, uint32_t peer);
 void stream_stop(void);
-void stream_update(const char *url, int install, uint32_t peer);
+enum { STREAM_LOOK = 1, STREAM_INSTALL, STREAM_WHERE };
+void stream_update(const char *url, int what, uint32_t peer);
 int stream_state(void);
 const char *stream_last(void);	/* result of the last one as text */
 int stream_diag(char *o, int ol);
@@ -354,7 +360,9 @@ int night_percent(int percent);	/* 100 while it is not dark */
 void update_step(uint32_t now);
 void update_peer(uint32_t ip);	/* address of Home Assistant */
 enum { UPD_GW, UPD_ZIGBEE, UPD_N };	/* what: this chip or the other one */
-const char *update_url(int what);
+const char *update_url(int what);	/* "" = does not look for updates */
+const char *update_repo(void);	/* on GitHub, "" = not in this firmware */
+const char *update_notes(int what);	/* page of the new version or "" */
 void update_check(int what);
 void update_install(int what);
 void update_changed(int what);
@@ -366,6 +374,7 @@ int update_percent(int what);	/* -1 = is not being installed */
 int update_busy(void);
 int update_open(int install, int size);
 int update_data(const uint8_t *d, int n);
+void update_moved(const char *to);	/* GitHub sends the newest version there */
 void update_close(int install, const char *why);
 
 /* ---- web.c ---- */
