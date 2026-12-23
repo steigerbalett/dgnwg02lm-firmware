@@ -22,11 +22,11 @@ expect(len(conf) == 23 and all(c["dev"]["ids"] == ["dgw_a1b2c3"] for c in conf.v
 expect(len({c["uniq_id"] for c in conf.values()}) == len(conf), "keine Kennung doppelt")
 off = {c["name"] for t, c in conf.items() if c.get("en") is False}
 expect(all(("en" in c) == (c.get("ent_cat") == "diagnostic") for c in conf.values()), "deaktiviert sind genau die Diagnose-Sensoren")
-expect(off == {"WLAN-Signal", "Laufzeit", "WLAN-Abbrüche", "Letzter Neustart", "Zigbee-Firmware", "Zigbee-Kanal", "Zigbee-Netz"}, f"zuerst deaktiviert: {sorted(off)}")
+expect(off == {"Wi-Fi signal", "Uptime", "Wi-Fi interruptions", "Last restart", "Zigbee firmware", "Zigbee channel", "Zigbee network"}, f"zuerst deaktiviert: {sorted(off)}")
 z = conf["homeassistant/sensor/dgw_a1b2c3/zigbee/config"]
 d = sent["dgw/a1b2c3/diag"]
 expect(z["en"] is False and z["ent_cat"] == "diagnostic" and z["stat_t"] == "dgw/a1b2c3/diag" and z["val_tpl"] == "{{value_json.zigbee}}"
-       and d["zigbee"] == "26.10.0.1, neuer ist 26.10.0.2", f"{z['name']}: {d['zigbee']}")
+       and d["zigbee"] == "26.10.0.1, newer is 26.10.0.2" and d["reason"] == "power turned on", f"{z['name']}: {d['zigbee']}, {d['reason']}")
 n = conf["homeassistant/binary_sensor/dgw_a1b2c3/zigbee/config"]
 expect(n["dev_cla"] == "connectivity" and n["val_tpl"] == "{{value_json.net}}" and d["net"] == "ON" and d["channel"] == 15, "Zigbee-Netz: verbunden, Kanal 15")
 expect(sent["dgw/leer/diag"]["net"] == "OFF" and sent["dgw/leer/diag"]["channel"] is None and sent["dgw/still/diag"]["net"] is None, "  nicht verbunden, unbekannt")
@@ -37,10 +37,17 @@ expect((u["installed_version"], u["latest_version"], u["in_progress"], u["update
 expect("dgw/leer/update" in sent and "dgw/leer/update_zigbee" not in sent, "  Version des Zigbee-Chips unbekannt: nichts melden")
 w = {c["name"]: (t.split("/")[1], c) for t, c in conf.items() if "/wake_" in t}
 s = sent["dgw/a1b2c3/wake"]
-expect({n: x[0] for n, x in w.items()} == {"Wecker": "switch", "Weckzeit": "time", "Wecktage": "select", "Wecker klingelt": "binary_sensor", "Weckton": "select", "Wecker-Lautstärke": "number", "Wecklicht vorher": "number", "Schlummern": "number"}, "Wecker: acht Entitaeten")
+expect({n: x[0] for n, x in w.items()} == {"Alarm clock": "switch", "Alarm time": "time", "Alarm days": "select", "Alarm ringing": "binary_sensor", "Alarm sound": "select", "Alarm volume": "number", "Wake-up light": "number", "Snooze": "number"}, "Wecker: acht Entitaeten")
 expect(all(c["stat_t"] == "dgw/a1b2c3/wake" and c["val_tpl"][13:-2] in s and c.get("cmd_t", "") == ("" if t == "binary_sensor" else "dgw/a1b2c3/wake/" + c["val_tpl"][13:-2]) for t, c in w.values()), "  jede mit Wert und Befehl")
-expect(s == {"on": "ON", "time": "06:05:00", "days": "Montag bis Freitag", "ringing": "ON", "tone": "Wecker", "volume": 60, "light": 15, "snooze": 0}, f"  {s}")
-expect(s["days"] in w["Wecktage"][1]["options"] and s["tone"] in w["Weckton"][1]["options"] and "Türgong" in w["Weckton"][1]["options"], "  Tage und Ton stehen in der Auswahl")
+expect(s == {"on": "ON", "time": "06:05:00", "days": "Monday to Friday", "ringing": "ON", "tone": "Alarm clock", "volume": 60, "light": 15, "snooze": 0}, f"  {s}")
+expect(s["days"] in w["Alarm days"][1]["options"] and s["tone"] in w["Alarm sound"][1]["options"] and "Türgong" in w["Alarm sound"][1]["options"], "  Tage und Ton stehen in der Auswahl")
 expect(sent["befehl"] == "time=07:30:00", "  Weckzeit aus Home Assistant kommt an")
+names = {c["name"] for c in conf.values()}
+expect({"Light", "Siren", "Illuminance", "Button", "Restart", "Volume", "Firmware"} < names and all(n.isascii() for n in names), f"alle Namen auf Englisch: {sorted(names)}")
+light = conf["homeassistant/light/dgw_a1b2c3/light/config"]
+expect(light["effect_list"] == ["Steady", "Blink", "Fast blink", "Flash", "Pulse", "SOS", "Rainbow"] and sent["dgw/a1b2c3/light/state"]["effect"] == "Blink", f"Effekte: {light['effect_list']}")
+expect(light["uniq_id"] == "dgw_a1b2c3_light" and w["Alarm days"][1]["uniq_id"] == "dgw_a1b2c3_wake_days", "die Kennungen sind die von frueher")
+expect(sent["signal"] == "red/Blink/7/50" and sent["signal-alt"] == "rot/Blinken/8/40", "Lichtsignal mit englischen und mit den frueheren Feldern")
+expect(sent["effekte"] == "10 02 10 01 01", f"Effekte in beiden Sprachen: {sent['effekte']}")
 expect({t for t, p in gone if t.endswith("/config") and not p} == set(conf), "beim Wechsel zur direkten Verbindung verschwinden alle")
 sys.exit(fails > 0)

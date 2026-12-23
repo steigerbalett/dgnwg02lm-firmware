@@ -11,10 +11,12 @@ import make_page
 
 # woertlich gleich in beiden Sprachen, oder kein Text fuer Menschen
 SAME = {"Name", "Port", "Hostname", "Status", "System", "Home Assistant", "Firmware", "Zigbee", "DE", "EN", "Deutsch", "English", "Gateway",
-        "Xiaomi Gateway 2", "config/www", "WPA2", "WPA/WPA2", "WPA", "LED", "Server", "Orange", "Alarm", "Gong", "pool.ntp.org",
-        "192.168.1.10", "CET-1CEST,M3.5.0,M10.5.0/3"}
+        "Xiaomi Gateway 2", "config/www", "WPA2", "WPA/WPA2", "WPA", "LED", "Server", "Orange", "Alarm", "Gong", "Flash", "pool.ntp.org",
+        "192.168.1.10", "CET-1CEST,M3.5.0,M10.5.0/3", "grün", "weiß", "light blue"}
 # Quelltext, dessen Meldungen auf der Weboberflaeche erscheinen koennen
-SOURCES = ["web.c", "ota.c", "sign.c", "update.c", "jn5169.c", "stream.c", "sounds.c", "rescue.c", "audio.c"]
+SOURCES = ["web.c", "ota.c", "sign.c", "update.c", "jn5169.c", "stream.c", "sounds.c", "rescue.c", "audio.c", "led.c", "wake.c"]
+# dasselbe fuer Home Assistant, dort uebersetzt sie das Gateway (app/src/english.c)
+HA = ["ota.c", "sign.c", "update.c", "jn5169.c", "stream.c", "rescue.c", "audio.c", "led.c", "wake.c"]
 MINI = ["ota.c", "rescue.c"]
 # steht dort, aber nur in /diag, /log, im HTTP-Kopf oder in einer Adresse
 NOT_SHOWN = re.compile("|".join([
@@ -91,6 +93,11 @@ def lookup(en, text):
             return k
 
 
+def plain(texts):
+    """ohne Woerter, die gleich bleiben, und Stuecke, die erst zusammen einen Text ergeben"""
+    return {m for m in texts if m not in SAME and not m.startswith((", neuer", " (aktuell)", ". "))}
+
+
 page = {n: open(f"{R}/app/web/{n}", encoding="utf-8").read() for n in ("index.html", "setup.html", "mini.html")}
 en = json.load(open(f"{R}/app/web/en.json", encoding="utf-8"))
 used = {k: set() for k in en}
@@ -109,12 +116,16 @@ for name, text in page.items():
     said = {m for f in (MINI if name == "mini.html" else SOURCES) for m in messages(f)}
     if name == "index.html":
         said |= {"26.10.0.1, neuer ist 26.10.0.2", "26.10.0.2 (aktuell)", "Fehler: keine Antwort", "Zigbee-Chip neu gestartet. Der Router laeuft", "Fertig. Altes Zigbee-Netz nicht geloescht", "erlaubt", "gestoppt", "unbekannt"}
-    said = {m for m in said if m not in SAME and not m.startswith((", neuer", " (aktuell)", ". "))}
+    said = plain(said)
     missing = sorted(m for m in said if not lookup(have, m))
     expect(not missing, f"  {len(said)} Meldungen des Gateways ebenso {missing or ''}")
     for m in said:
         for k in used:
             used[k] |= {lookup(have, m)} & set(en[k])
+have = make_page.english("english.h")
+said = plain({m for f in HA for m in messages(f)} | {"Regenbogen"})
+missing = sorted(m for m in said if m != "Fehler: Abc" and not lookup(have, m))
+expect(not missing, f"Home Assistant: {len(said)} Namen und Meldungen ebenso {missing or ''}")
 extra = sorted(t for k in en for t in set(en[k]) - used[k])
 expect(not extra, f"keine Uebersetzung zu viel {extra or ''}")
 twice = sorted(t for k in en for t in en[k] if sum(t in en[o] for o in en) > 1)

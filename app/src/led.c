@@ -61,9 +61,26 @@ int led_effect_find(const char *s)
 
 	for (i = 0; led_effects[i].key; i++)
 		if (!strcmp(s, led_effects[i].key) ||
-		    !strcmp(s, led_effects[i].name))
+		    english_is(s, led_effects[i].name))
 			return i;
 	return -1;
+}
+
+/* for Home Assistant the rainbow is an effect like the others */
+void led_effect_set(const char *s)
+{
+	int rainbow = english_is(s, LED_RAINBOW_NAME);
+	int fx = rainbow ? 0 : led_effect_find(s);
+
+	if (fx < 0)
+		return;
+	led_state.rainbow = rainbow;
+	led_state.fx = fx;
+}
+
+const char *led_effect_name(void)
+{
+	return led_state.rainbow ? LED_RAINBOW_NAME : led_effects[led_state.fx].name;
 }
 
 /* brightness of the effect at time ms after its start */
@@ -128,7 +145,11 @@ static int color_find(const char *s, struct signal *o)
 		{ "gelb", 0xffb400 }, { "orange", 0xff5000 },
 		{ "hellblau", 0x00b4ff }, { "violett", 0xb400ff },
 		{ "lila", 0xb400ff }, { "rosa", 0xff3c78 },
-		{ "wei\303\237", 0xffffff }, { "weiss", 0xffffff } };
+		{ "wei\303\237", 0xffffff }, { "weiss", 0xffffff },
+		{ "red", 0xff0000 }, { "green", 0x00ff00 },
+		{ "blue", 0x0000ff }, { "yellow", 0xffb400 },
+		{ "light blue", 0x00b4ff }, { "purple", 0xb400ff },
+		{ "pink", 0xff3c78 }, { "white", 0xffffff } };
 	char l[16];
 	uint32_t v = 0;
 	unsigned i;
@@ -136,7 +157,7 @@ static int color_find(const char *s, struct signal *o)
 	for (i = 0; s[i] && i < sizeof(l) - 1; i++)
 		l[i] = s[i] >= 'A' && s[i] <= 'Z' ? s[i] + 32 : s[i];
 	l[i] = 0;
-	o->rainbow = !strcmp(l, "regenbogen");
+	o->rainbow = !strcmp(l, "regenbogen") || !strcmp(l, "rainbow");
 	if (o->rainbow)
 		return 0;
 	for (i = 0; i < sizeof(t) / sizeof(t[0]); i++)

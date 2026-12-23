@@ -2,6 +2,13 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.3
+
+- **Home Assistant auf Englisch:** Namen, Töne, Effekte, Wecktage und Zustände heißen dort jetzt englisch, direkt und über MQTT. Die Entitäten behalten ihre IDs und ihren Verlauf, nur neu hinzugefügte Gateways bekommen englische IDs
+- **Das musst du anpassen:** Automationen, die mit `select.select_option` einen Ton oder die Wecktage auswählen, brauchen den englischen Namen, zum Beispiel `Fire` statt `Feuer`. Dasselbe gilt, wenn eine Automation solche Texte vergleicht
+- Neue Aktionen `play_sound` und `light_signal`. Die bisherigen, `ton_abspielen` und `licht_signal`, gelten weiter und verstehen beide Sprachen
+- **Sprachausgabe bei https:** Home Assistant nennt dem Gateway dann zuerst seine externe Adresse. Ist sie im Heimnetz nicht erreichbar, nimmt das Gateway jetzt die, von der aus sich Home Assistant mit ihm verbindet. Die Fehlermeldung nennt die Adresse
+
 ## 0.9.2
 
 - **Weboberfläche auf Englisch:** Oben rechts schaltest du zwischen Deutsch und Englisch um, auch in der WLAN-Einrichtung und der Initial-Version. Beim ersten Öffnen richtet sich die Sprache nach dem Browser. Die Namen in Home Assistant und die Diagnose bleiben deutsch

@@ -9,12 +9,13 @@ python3 test_page.py
 CF="-O1 -g -fsanitize=address,undefined -Iinc -I$S"
 T=${TMPDIR:-/tmp}
 gcc $CF -o "$T/dgw_test_ota" test_ota.c stubs.c $S/ota.c $S/layout.c $S/sounds.c $S/util.c
-gcc $CF -o "$T/dgw_test_web" test_web.c $S/util.c $S/name.c
+gcc $CF -o "$T/dgw_test_web" test_web.c $S/util.c $S/name.c $S/english.c
 gcc $CF -o "$T/dgw_test_mini" test_mini.c $S/util.c $S/name.c
 gcc $CF -o "$T/dgw_test_name" test_name.c
 gcc $CF -o "$T/dgw_test_jn" test_jn.c stubs_jn.c $S/jn5169.c $S/util.c
-gcc -O1 -g -no-pie -Wno-pointer-to-int-cast -Iinc -I$S -o "$T/dgw_test_audio" test_audio.c -lm
-gcc $CF -o "$T/dgw_test_led" test_led.c
+gcc -O1 -g -no-pie -Wno-pointer-to-int-cast -Iinc -I$S -o "$T/dgw_test_audio" test_audio.c $S/english.c -lm
+gcc $CF -o "$T/dgw_test_led" test_led.c $S/english.c
+gcc $CF -o "$T/dgw_test_english" test_english.c $S/english.c
 gcc $CF -o "$T/dgw_test_snd" test_snd.c $S/util.c
 gcc $CF -o "$T/dgw_test_rescue" test_rescue.c
 gcc $CF -o "$T/dgw_test_alive" test_alive.c
@@ -22,9 +23,9 @@ gcc $CF -DDGW_MINI -o "$T/dgw_test_alive_mini" test_alive.c
 gcc $CF -o "$T/dgw_test_guard" test_guard.c
 gcc $CF -o "$T/dgw_test_update" test_update.c
 gcc $CF -o "$T/dgw_test_clock" test_clock.c
-gcc $CF -o "$T/dgw_test_wake" test_wake.c $S/clock.c
+gcc $CF -o "$T/dgw_test_wake" test_wake.c $S/clock.c $S/english.c
 gcc $CF -o "$T/dgw_test_sensor" test_sensor.c
-gcc $CF -o "$T/dgw_test_mqtt" test_mqtt.c $S/util.c
+gcc $CF -o "$T/dgw_test_mqtt" test_mqtt.c $S/util.c $S/english.c
 export ASAN_OPTIONS=detect_leaks=0
 if [ -z "$2" ]; then
 	python3 ersatz.py "$T/dgw_router.bin"
@@ -32,6 +33,7 @@ if [ -z "$2" ]; then
 fi
 "$T/dgw_test_ota" "$1" | grep -v '^\[ota\]\|^\[dgw\]'
 "$T/dgw_test_web"
+"$T/dgw_test_english"
 "$T/dgw_test_mini"
 "$T/dgw_test_name" | grep -v "^\[dgw\]"
 "$T/dgw_test_jn" "$2"

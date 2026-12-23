@@ -1,5 +1,5 @@
 /* Gateway-Simulator: echte web.c und jn5169.c hinter echten Sockets, fuer Tests der Oberflaeche.
- * Bauen: gcc -Iinc -I../../app/src -o /tmp/dgw_sim sim.c sim_net.c ../../app/src/jn5169.c ../../app/src/sounds.c ../../app/src/util.c ../../app/src/name.c ../../app/src/clock.c
+ * Bauen: gcc -Iinc -I../../app/src -o /tmp/dgw_sim sim.c sim_net.c ../../app/src/jn5169.c ../../app/src/sounds.c ../../app/src/util.c ../../app/src/name.c ../../app/src/clock.c ../../app/src/english.c
  * Aufruf: dgw_sim <Port> [Antwortcode des Chips beim Lesen, 247 = gesperrt, -1 = stumm]
  * Neustarts (Update, Knopf) dauern 5 s, in denen der Simulator nicht erreichbar ist. */
 #include <stdio.h>

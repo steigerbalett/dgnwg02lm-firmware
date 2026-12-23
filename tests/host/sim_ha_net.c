@@ -36,4 +36,4 @@ int lwip_setsockopt(int fd, int l, int o, const void *v, int n) {
 	if (l == 0 && o == 5) return setsockopt(fd, IPPROTO_IP, IP_MULTICAST_TTL, v, n);
 	return -1; }
 struct lwhost { char **list; };
-struct lwhost *lwip_gethostbyname(const char *n) { static struct lwhost h; struct hostent *e = gethostbyname(strstr(n, "github") ? "127.0.0.1" : n); if (!e || e->h_addrtype != AF_INET) return 0; h.list = e->h_addr_list; return &h; }
+struct lwhost *lwip_gethostbyname(const char *n) { static struct lwhost h; struct hostent *e = gethostbyname(strstr(n, "github") ? "127.0.0.1" : strstr(n, "extern") ? "127.0.0.98" /* dort ist niemand */ : n); if (!e || e->h_addrtype != AF_INET) return 0; h.list = e->h_addr_list; return &h; }

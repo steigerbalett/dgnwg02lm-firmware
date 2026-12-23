@@ -85,7 +85,7 @@ The initial version only sets up the Wi-Fi and accepts updates. The normal firmw
 3. Change the **name in the network** if you like.
 4. Flash the Zigbee chip with the [router firmware](#9-zigbee-chip) if the gateway is to extend your Zigbee network.
 
-At the top right you switch the web interface between German and English. The choice applies to this browser. The names in Home Assistant stay German.
+At the top right you switch the web interface between German and English. The choice applies to this browser. In Home Assistant all names are English.
 
 ## 7. Setting up the Wi-Fi
 
@@ -105,7 +105,23 @@ The gateway opens the Wi-Fi `DGNWG02LM-xxxx` when it has no Wi-Fi data or when y
 2. In Home Assistant the gateway appears as an ESPHome device under **Settings > Devices & services**. Add it and confirm, a key is not necessary. If it does not appear: **Add integration > ESPHome**, IP address and port `6053`.
 3. Home Assistant then assigns a key by itself, from then on the connection is encrypted.
 
-There are light, speaker, tone, siren, brightness, button, restart and the [alarm clock](#alarm-clock). Disabled at first are Wi-Fi signal, uptime, Wi-Fi interruptions, last restart, Zigbee firmware, Zigbee network and Zigbee channel. You can enable them there one by one. All names are German in Home Assistant, you can rename the entities there.
+You find these entities there:
+
+| In Home Assistant | Meaning |
+|---|---|
+| Light | LED ring with colour, brightness and effects |
+| Speaker | speaker for announcements and music |
+| Sound | the sound the siren plays |
+| Siren | siren on and off |
+| Illuminance | brightness of the room in lux |
+| Button | short, double and long press |
+| Restart | restarts the gateway |
+| Firmware, Zigbee firmware | updates for the gateway and the Zigbee chip |
+| Alarm ... | the [alarm clock](#alarm-clock) |
+
+Disabled at first are Wi-Fi signal, Uptime, Wi-Fi interruptions, Last restart (the reason for it), Zigbee firmware, Zigbee network and Zigbee channel. You can enable them there one by one.
+
+If you added the gateway with a version before 0.9.3, the entities keep their German IDs, for example `light.xiaomi_gateway_2_licht`. You only have to change automations that choose a sound or the alarm days with `select.select_option`: they now need the English name, for example `Fire` instead of `Feuer`.
 
 ```yaml
 # announcement
@@ -113,20 +129,37 @@ action: tts.speak
 target:
   entity_id: tts.your_tts_service
 data:
-  media_player_entity_id: media_player.xiaomi_gateway_2_lautsprecher
+  media_player_entity_id: media_player.xiaomi_gateway_2_speaker
   message: The washing machine is done.
 ```
 
 ```yaml
 # alarm sound, a1b2c3 = device ID from the overview. All three values are necessary
-action: esphome.dgw_a1b2c3_ton_abspielen
+action: esphome.dgw_a1b2c3_play_sound
 data:
-  ton: Feuer         # the tone: fire. The names are those of the list "Ton" in Home Assistant
-  dauer: 60          # seconds, 0 = as usual for this tone
-  lautstaerke: 80    # volume, -1 = as set
+  sound: Fire
+  duration: 60    # seconds, 0 = as usual for this sound
+  volume: 80      # -1 = as set
 ```
 
-For the speech output the gateway loads the sound from Home Assistant. For this the internal URL under **Settings > System > Network** has to be right. `https://` works too, also with a certificate of your own. The TLS profile must not allow only TLS 1.3 ("Modern v6"), the gateway cannot do that.
+```yaml
+# light signal, afterwards the ring is as before. All four values are necessary
+action: esphome.dgw_a1b2c3_light_signal
+data:
+  color: red          # also #ff8800 or rainbow, empty = end it
+  effect: Fast blink  # Steady, Blink, Fast blink, Flash, Pulse, SOS
+  duration: 10        # seconds
+  brightness: 100
+```
+
+Before 0.9.3 the actions were called `ton_abspielen` and `licht_signal`. These names still work, also with the German words for sounds, colours and effects.
+
+For the speech output the gateway loads the sound from Home Assistant. The address for it is under **Settings > System > Network**:
+
+- Without https Home Assistant first takes the URL for the local network.
+- With https it first takes the one for the internet. It then skips IP addresses, so enter a name, for example `https://homeassistant.local:8123`. Home Assistant has to reach the address itself too, otherwise you hear nothing. If in doubt, leave the field for the internet empty.
+
+If the gateway cannot reach this address, from version 0.9.3 on it tries the one Home Assistant connects from. `https://` works too, also with a certificate of your own. The TLS profile must not allow only TLS 1.3 ("Modern v6"), the gateway cannot do that.
 
 ### Over MQTT
 
@@ -135,7 +168,7 @@ For the speech output the gateway loads the sound from Home Assistant. For this 
 ```yaml
 action: siren.turn_on
 target:
-  entity_id: siren.xiaomi_gateway_2_sirene
+  entity_id: siren.xiaomi_gateway_2_siren
 data:
   tone: fire
   duration: 60
@@ -150,16 +183,16 @@ The ring slowly gets brighter like a sunrise, then the tone starts and gets loud
 
 | In Home Assistant | Meaning |
 |---|---|
-| Wecker | on and off. Switching it off also ends it while it is ringing |
-| Weckzeit | hour and minute |
-| Wecktage | the days: Einmal (once), Täglich (daily), Montag bis Freitag (Monday to Friday), Samstag und Sonntag (Saturday and Sunday). "Eigene Tage" (your own days) is shown there if you have chosen others in the web interface |
-| Wecker klingelt | it is ringing. For automations, for example for the shutters |
-| Weckton | the tone, all of them, also your own |
-| Wecker-Lautstärke | the volume. Applies at night too, the night mode does not turn it down |
-| Wecklicht vorher | the light starts this many minutes before the alarm time, 0 = only with the tone |
-| Schlummern | snooze. 0 = one press of the button ends the alarm. Otherwise it rings once more after this many minutes, a second press ends it |
+| Alarm clock | on and off. Switching it off also ends it while it is ringing |
+| Alarm time | hour and minute |
+| Alarm days | Once, Daily, Monday to Friday, Saturday and Sunday. "Other days" is shown there if you have chosen others in the web interface |
+| Alarm ringing | it is ringing. For automations, for example for the shutters |
+| Alarm sound | all sounds, also your own |
+| Alarm volume | applies at night too, the night mode does not turn it down |
+| Wake-up light | the light starts this many minutes before the alarm time, 0 = only with the tone |
+| Snooze | 0 = one press of the button ends the alarm. Otherwise it rings once more after this many minutes, a second press ends it |
 
-Without a press it stops after 10 minutes. "Einmal" then switches itself off.
+Without a press it stops after 10 minutes. "Once" then switches itself off.
 
 The gateway wakes you by itself, even while Wi-Fi or Home Assistant are gone. **After a power cut it does not know the time any more** and gets it from Home Assistant, otherwise after 2 minutes from a time server on the internet. Only then can it wake you again. Up to 5 minutes after the alarm time it catches up on the alarm. For important appointments do not rely on this alarm clock alone.
 
@@ -167,7 +200,7 @@ The gateway wakes you by itself, even while Wi-Fi or Home Assistant are gone. **
 # wake me at 6:30 tomorrow morning
 action: time.set_value
 target:
-  entity_id: time.xiaomi_gateway_2_weckzeit
+  entity_id: time.xiaomi_gateway_2_alarm_time
 data:
   time: "06:30:00"
 ```
@@ -273,7 +306,7 @@ The flash has two places for the firmware, bank A and bank B.
 | Update: "github.com cannot be reached" or "name github.com not found" | The gateway needs the internet for this. Check in your router whether it is blocked (parental controls) |
 | Update: "The signature of the firmware is wrong" | Try again. If it stays like this, do not install it and open an issue in the repo |
 | The alarm clock does not ring | Does the overview show the right time? If not, the gateway reaches neither Home Assistant nor the time server. Under **Settings > Time** your router works too, for example `fritz.box` |
-| No speech output | check the internal URL and the TLS profile in Home Assistant, see [Home Assistant](#8-home-assistant) |
+| No speech output | The web interface names the reason in the overview. "Home Assistant cannot be reached at ...": check the addresses in Home Assistant, see [Home Assistant](#8-home-assistant) |
 | Zigbee state "does not report its network" | The router firmware is older than 26.10.0.1, [install the newest one](#updating-it-later) |
 | Zigbee firmware "newer is ..." | [Install the newest one](#updating-it-later), without "Erase the Zigbee network". This is not urgent as long as the router is running |
 | Zigbee firmware "not recognised" | There is another or a very old firmware on the chip, or none. If "Chip info" shows the chip, [install the router firmware](#9-zigbee-chip) |

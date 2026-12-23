@@ -86,31 +86,33 @@ static void dev_block(char *out, int len)
 		 dev_id, dev_id, dev_ip);
 }
 
+#define NAME 48			/* longest English name or state */
+
 static char list[600];		/* choices of an entity, with PUB_LOCK held */
 
 static int choice(int n, const char *s)
 {
-	return n + snprintf(list + n, sizeof(list) - n, "%s\"%s\"",
-			    n ? "," : "", s);
+	n += snprintf(list + n, sizeof(list) - n, "%s\"%s\"", n ? "," : "", s);
+	return n < (int)sizeof(list) ? n : (int)sizeof(list) - 1;
 }
 
 /* The alarm clock, called with PUB_LOCK held. All of it is in one state, and
  * every setting has a topic of its own. */
 static const struct { const char *type, *key, *name, *more; } wake[] = {
-	{ "switch", "on", "Wecker", "\"ic\":\"mdi:alarm\"," },
-	{ "time", "time", "Weckzeit", "\"ic\":\"mdi:clock-outline\"," },
-	{ "select", "days", "Wecktage", "\"ic\":\"mdi:calendar-week\"," },
-	{ "binary_sensor", "ringing", "Wecker klingelt",
+	{ "switch", "on", "Alarm clock", "\"ic\":\"mdi:alarm\"," },
+	{ "time", "time", "Alarm time", "\"ic\":\"mdi:clock-outline\"," },
+	{ "select", "days", "Alarm days", "\"ic\":\"mdi:calendar-week\"," },
+	{ "binary_sensor", "ringing", "Alarm ringing",
 	  "\"ic\":\"mdi:alarm-bell\"," },
-	{ "select", "tone", "Weckton", "\"ic\":\"mdi:music-note\","
+	{ "select", "tone", "Alarm sound", "\"ic\":\"mdi:music-note\","
 	  "\"ent_cat\":\"config\"," },
-	{ "number", "volume", "Wecker-Lautst\303\244rke",
+	{ "number", "volume", "Alarm volume",
 	  "\"ic\":\"mdi:volume-high\",\"ent_cat\":\"config\",\"min\":0,"
 	  "\"max\":100,\"unit_of_meas\":\"%\"," },
-	{ "number", "light", "Wecklicht vorher",
+	{ "number", "light", "Wake-up light",
 	  "\"ic\":\"mdi:weather-sunset-up\",\"ent_cat\":\"config\","
 	  "\"min\":0,\"max\":60,\"unit_of_meas\":\"min\"," },
-	{ "number", "snooze", "Schlummern", "\"ic\":\"mdi:alarm-snooze\","
+	{ "number", "snooze", "Snooze", "\"ic\":\"mdi:alarm-snooze\","
 	  "\"ent_cat\":\"config\",\"min\":0,\"max\":30,"
 	  "\"unit_of_meas\":\"min\"," },
 };
@@ -124,19 +126,17 @@ static const char *wake_topic(int i)
 
 static void publish_wake(const char *dev)
 {
-	char cmd[60];
+	char cmd[60], b[NAME];
 	int i, j, n;
 
 	for (i = 0; i < WAKE_N; i++) {
 		n = 0;
 		list[0] = cmd[0] = 0;
 		for (j = 0; !strcmp(wake[i].key, "days") && wake_set_name(j); j++)
-			n = choice(n, wake_set_name(j));
-		for (j = 0; !strcmp(wake[i].key, "tone") && j < TONES; j++)
-			n = choice(n, siren_tones[j].name);
-		for (j = 0; !strcmp(wake[i].key, "tone") && j < SND_SLOTS; j++)
-			if (own_tones[j].samples)
-				n = choice(n, own_tones[j].name);
+			n = choice(n, english(wake_set_name(j), b, sizeof(b)));
+		for (j = 0; !strcmp(wake[i].key, "tone") && j < TONES + SND_SLOTS; j++)
+			if (j < TONES || own_tones[j - TONES].samples)
+				n = choice(n, siren_name(j, b, sizeof(b)));
 		if (strcmp(wake[i].key, "ringing"))
 			snprintf(cmd, sizeof(cmd), "\"cmd_t\":\"dgw/%s/wake/%s\",",
 				 dev_id, wake[i].key);
@@ -161,7 +161,7 @@ static void publish_siren(const char *dev)
 		if (own_tones[i].samples)
 			n = choice(n, own_tones[i].name);
 	pub_fmt(T("homeassistant/siren/dgw_%s/siren/config", dev_id), 1,
-		"{\"name\":\"Sirene\",\"uniq_id\":\"dgw_%s_siren\","
+		"{\"name\":\"Siren\",\"uniq_id\":\"dgw_%s_siren\","
 		"\"cmd_t\":\"dgw/%s/siren/set\",\"stat_t\":\"dgw/%s/siren/state\","
 		"\"available_tones\":[%s],\"support_duration\":true,"
 		"\"support_volume_set\":true,%s}",
@@ -170,22 +170,22 @@ static void publish_siren(const char *dev)
 
 /* switched off in Home Assistant until somebody wants them */
 static const struct { const char *key, *name, *more; } diag[] = {
-	{ "rssi", "WLAN-Signal", "\"dev_cla\":\"signal_strength\","
+	{ "rssi", "Wi-Fi signal", "\"dev_cla\":\"signal_strength\","
 	  "\"unit_of_meas\":\"dBm\",\"stat_cla\":\"measurement\"," },
-	{ "uptime", "Laufzeit", "\"dev_cla\":\"duration\","
+	{ "uptime", "Uptime", "\"dev_cla\":\"duration\","
 	  "\"unit_of_meas\":\"s\",\"stat_cla\":\"total_increasing\"," },
-	{ "losses", "WLAN-Abbr\303\274che", "\"ic\":\"mdi:wifi-alert\","
+	{ "losses", "Wi-Fi interruptions", "\"ic\":\"mdi:wifi-alert\","
 	  "\"stat_cla\":\"total_increasing\"," },
-	{ "reason", "Letzter Neustart", "\"ic\":\"mdi:restart-alert\"," },
-	{ "zigbee", "Zigbee-Firmware", "\"ic\":\"mdi:zigbee\"," },
-	{ "channel", "Zigbee-Kanal", "\"ic\":\"mdi:zigbee\"," },
+	{ "reason", "Last restart", "\"ic\":\"mdi:restart-alert\"," },
+	{ "zigbee", "Zigbee firmware", "\"ic\":\"mdi:zigbee\"," },
+	{ "channel", "Zigbee channel", "\"ic\":\"mdi:zigbee\"," },
 };
 
 static unsigned zigbee;		/* what is sent of it */
 
 static void publish_diag(void)
 {
-	char r[8] = "null", c[8] = "null";
+	char r[8] = "null", c[8] = "null", why[NAME], zb[NAME];
 	int v = wlan_rssi(), ch, net = jn_joined(&ch);
 
 	if (v)
@@ -197,15 +197,16 @@ static void publish_diag(void)
 	pub_fmt(T("dgw/%s/diag", dev_id), 0, "{\"rssi\":%s,\"uptime\":%lu,"
 		"\"losses\":%u,\"reason\":\"%s\",\"zigbee\":\"%s\","
 		"\"channel\":%s,\"net\":%s}", r,
-		(unsigned long)uptime_s(), wlan_losses(), start_reason(),
-		jn_version_text(), c,
+		(unsigned long)uptime_s(), wlan_losses(),
+		english(start_reason(), why, sizeof(why)),
+		english(jn_version_text(), zb, sizeof(zb)), c,
 		net < 0 ? "null" : net ? "\"ON\"" : "\"OFF\"");
 	PUB_UNLOCK();
 }
 
 /* only there with an address for updates, called with PUB_LOCK held */
 static const char *const upd_key[UPD_N] = { "firmware", "zigbee" };
-static const char *const upd_name[UPD_N] = { "Firmware", "Zigbee-Firmware" };
+static const char *const upd_name[UPD_N] = { "Firmware", "Zigbee firmware" };
 static const char *const upd_topic[UPD_N] = { "update", "update_zigbee" };
 
 static void publish_update_entity(const char *dev)
@@ -245,42 +246,39 @@ void mqtt_tones_changed(void)
 static void publish_discovery(void)
 {
 	static char dev[300];
-	char fx[140] = "";
-	int i;
+	char b[NAME];
+	int i, n = 0;
 
 	PUB_LOCK();
 	dev_block(dev, sizeof(dev));
-	for (i = 0; led_effects[i].name; i++) {
-		strcat(fx, i ? ",\"" : "\"");
-		strcat(fx, led_effects[i].name);
-		strcat(fx, "\"");
-	}
-	strcat(fx, ",\"" LED_RAINBOW_NAME "\"");
+	for (i = 0; led_effects[i].name; i++)
+		n = choice(n, english(led_effects[i].name, b, sizeof(b)));
+	choice(n, english(LED_RAINBOW_NAME, b, sizeof(b)));
 	pub_fmt(T("homeassistant/light/dgw_%s/light/config", dev_id), 1,
-		"{\"name\":\"Licht\",\"uniq_id\":\"dgw_%s_light\",\"schema\":\"json\","
+		"{\"name\":\"Light\",\"uniq_id\":\"dgw_%s_light\",\"schema\":\"json\","
 		"\"cmd_t\":\"dgw/%s/light/set\",\"stat_t\":\"dgw/%s/light/state\","
 		"\"brightness\":true,\"supported_color_modes\":[\"rgb\"],"
 		"\"effect\":true,\"effect_list\":[%s],%s}",
-		dev_id, dev_id, dev_id, fx, dev);
+		dev_id, dev_id, dev_id, list, dev);
 	publish_siren(dev);
 	publish_wake(dev);
 	pub_fmt(T("homeassistant/sensor/dgw_%s/lux/config", dev_id), 1,
-		"{\"name\":\"Helligkeit\",\"uniq_id\":\"dgw_%s_lux\","
+		"{\"name\":\"Illuminance\",\"uniq_id\":\"dgw_%s_lux\","
 		"\"dev_cla\":\"illuminance\",\"unit_of_meas\":\"lx\","
 		"\"stat_cla\":\"measurement\",\"stat_t\":\"dgw/%s/lux\",%s}",
 		dev_id, dev_id, dev);
 	pub_fmt(T("homeassistant/event/dgw_%s/button/config", dev_id), 1,
-		"{\"name\":\"Taster\",\"uniq_id\":\"dgw_%s_button\","
+		"{\"name\":\"Button\",\"uniq_id\":\"dgw_%s_button\","
 		"\"dev_cla\":\"button\",\"evt_typ\":[\"single\",\"double\",\"long\"],"
 		"\"stat_t\":\"dgw/%s/button\",%s}",
 		dev_id, dev_id, dev);
 	pub_fmt(T("homeassistant/button/dgw_%s/restart/config", dev_id), 1,
-		"{\"name\":\"Neustart\",\"uniq_id\":\"dgw_%s_restart\","
+		"{\"name\":\"Restart\",\"uniq_id\":\"dgw_%s_restart\","
 		"\"dev_cla\":\"restart\",\"ent_cat\":\"config\","
 		"\"cmd_t\":\"dgw/%s/cmd\",\"pl_prs\":\"restart\",%s}",
 		dev_id, dev_id, dev);
 	pub_fmt(T("homeassistant/number/dgw_%s/volume/config", dev_id), 1,
-		"{\"name\":\"Lautstaerke\",\"uniq_id\":\"dgw_%s_volume\","
+		"{\"name\":\"Volume\",\"uniq_id\":\"dgw_%s_volume\","
 		"\"ent_cat\":\"config\",\"min\":0,\"max\":100,\"unit_of_meas\":\"%%\","
 		"\"cmd_t\":\"dgw/%s/volume/set\",\"stat_t\":\"dgw/%s/volume\",%s}",
 		dev_id, dev_id, dev_id, dev);
@@ -295,7 +293,7 @@ static void publish_discovery(void)
 			diag[i].more, dev_id,
 			diag[i].key, dev);
 	pub_fmt(T("homeassistant/binary_sensor/dgw_%s/zigbee/config", dev_id),
-		1, "{\"name\":\"Zigbee-Netz\",\"uniq_id\":\"dgw_%s_zigbee_net\","
+		1, "{\"name\":\"Zigbee network\",\"uniq_id\":\"dgw_%s_zigbee_net\","
 		"\"en\":false,\"ent_cat\":\"diagnostic\","
 		"\"dev_cla\":\"connectivity\",\"stat_t\":\"dgw/%s/diag\","
 		"\"val_tpl\":\"{{value_json.net}}\",%s}", dev_id, dev_id, dev);
@@ -305,6 +303,7 @@ static void publish_discovery(void)
 
 void mqtt_publish_state(void)
 {
+	char b[NAME], b2[NAME];
 	int i;
 
 	if (!connected)
@@ -314,16 +313,17 @@ void mqtt_publish_state(void)
 		"{\"state\":\"%s\",\"brightness\":%d,\"color_mode\":\"rgb\","
 		"\"color\":{\"r\":%d,\"g\":%d,\"b\":%d},\"effect\":\"%s\"}",
 		led_state.on ? "ON" : "OFF", led_state.bri, led_state.r,
-		led_state.g, led_state.b, led_state.rainbow ? LED_RAINBOW_NAME :
-		led_effects[led_state.fx].name);
+		led_state.g, led_state.b,
+		english(led_effect_name(), b, sizeof(b)));
 	publish(T("dgw/%s/siren/state", dev_id), siren_active() ? "ON" : "OFF", 1);
 	pub_fmt(T("dgw/%s/volume", dev_id), 1, "%d", cfg.volume);
 	pub_fmt(T("dgw/%s/wake", dev_id), 1, "{\"on\":\"%s\","
 		"\"time\":\"%02d:%02d:00\",\"days\":\"%s\",\"ringing\":\"%s\","
 		"\"tone\":\"%s\",\"volume\":%d,\"light\":%d,\"snooze\":%d}",
 		cfg.wk_on ? "ON" : "OFF", cfg.wk_time / 60, cfg.wk_time % 60,
-		wake_days(), wake_state() == WAKE_RING ? "ON" : "OFF",
-		wake_tone(), cfg.wk_vol, cfg.wk_light, cfg.wk_snooze);
+		english(wake_days(), b, sizeof(b)),
+		wake_state() == WAKE_RING ? "ON" : "OFF",
+		siren_name(wake_tone(), b2, sizeof(b2)), cfg.wk_vol, cfg.wk_light, cfg.wk_snooze);
 	if (lux_value >= 0)
 		pub_fmt(T("dgw/%s/lux", dev_id), 0, "%d", lux_value);
 	for (i = 0; i < UPD_N; i++) {
@@ -341,7 +341,7 @@ void mqtt_publish_state(void)
 			"\"release_url\":%s%s%s,"
 			"\"in_progress\":%s,\"update_percentage\":%s}",
 			update_installed(i), update_latest(i),
-			i == UPD_GW ? "Gateway-Firmware" : "Zigbee-Firmware",
+			i == UPD_GW ? "Gateway firmware" : "Zigbee firmware",
 			page[0] ? "\"" : "", page[0] ? page : "null",
 			page[0] ? "\"" : "",
 			pct >= 0 ? "true" : "false", p);
@@ -443,15 +443,8 @@ static void handle_light(char *msg)
 		if (json_get_int(c, "b", &v) == 0)
 			led_state.b = v & 0xff;
 	}
-	if (json_get_str(msg, "effect", fx, sizeof(fx)) > 0) {
-		if (!strcmp(fx, LED_RAINBOW_NAME)) {
-			led_state.rainbow = 1;
-			led_state.fx = 0;
-		} else if ((v = led_effect_find(fx)) >= 0) {
-			led_state.rainbow = 0;
-			led_state.fx = v;
-		}
-	}
+	if (json_get_str(msg, "effect", fx, sizeof(fx)) > 0)
+		led_effect_set(fx);
 	led_apply();
 }
 
@@ -475,16 +468,21 @@ static void handle_siren(char *msg)
 	}
 }
 
-/* {"farbe":"rot","effekt":"Blinken","dauer":10,"helligkeit":100} */
+/* {"color":"red","effect":"Blink","duration":10,"brightness":100}, or with the
+ * German keys from before 0.9.3 */
 static void handle_signal(char *msg)
 {
 	char color[24] = "", fx[24] = "";
 	int sec = 0, bri = -1;
 
-	json_get_str(msg, "farbe", color, sizeof(color));
-	json_get_str(msg, "effekt", fx, sizeof(fx));
-	json_get_int(msg, "dauer", &sec);
-	json_get_int(msg, "helligkeit", &bri);
+	if (json_get_str(msg, "color", color, sizeof(color)) < 0)
+		json_get_str(msg, "farbe", color, sizeof(color));
+	if (json_get_str(msg, "effect", fx, sizeof(fx)) < 0)
+		json_get_str(msg, "effekt", fx, sizeof(fx));
+	if (json_get_int(msg, "duration", &sec) < 0)
+		json_get_int(msg, "dauer", &sec);
+	if (json_get_int(msg, "brightness", &bri) < 0)
+		json_get_int(msg, "helligkeit", &bri);
 	if (led_signal(color, fx, sec, bri) < 0)
 		wmprintf("[mqtt] Farbe oder Effekt unbekannt\r\n");
 }

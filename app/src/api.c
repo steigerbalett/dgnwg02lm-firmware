@@ -46,12 +46,13 @@ enum {
 	M_SET_KEY = 124, M_SET_KEY_R
 };
 
-/* keys of the entities, any number but 0 */
+/* keys of the entities, any number but 0. Home Assistant finds an entity again
+ * by its key and its German id: only the names were changed to English. */
 enum { K_LIGHT = 1, K_MEDIA, K_TONE, K_SIREN, K_LUX, K_BUTTON, K_RESTART,
 	K_ACTION, K_SIGNAL, K_RSSI, K_UPTIME, K_LOSSES, K_REASON, K_UPDATE,
 	K_ZIGBEE, K_ZB_NET, K_ZB_CHANNEL, K_ZB_UPDATE,
 	K_WAKE, K_WAKE_TIME, K_WAKE_DAYS, K_WAKE_TONE, K_WAKE_VOL,
-	K_WAKE_LIGHT, K_WAKE_SNOOZE, K_RINGING };
+	K_WAKE_LIGHT, K_WAKE_SNOOZE, K_RINGING, K_PLAY, K_LIGHT_SIGNAL };
 
 static struct client {
 	int fd;			/* -1 = free */
@@ -68,6 +69,8 @@ static struct client {
 /* mode of a connection: not known yet, not encrypted, or the steps to an
  * encrypted one */
 enum { NEW, PLAIN, WAIT_KEY, ENCRYPTED };
+
+#define NAME 48			/* longest English name or state */
 
 static volatile int dirty, relist;
 static int cur_tone;		/* choice for the switch "Sirene" */
@@ -324,15 +327,14 @@ static void list_diag(struct client *c, uint32_t key, const char *id,
 static void list_tones(struct client *c, uint32_t key, const char *id,
 		       const char *name, int category)
 {
+	char b[NAME];
 	int i;
 
 	info(key, id, name);
 	w_str(5, "mdi:music-note");
-	for (i = 0; i < TONES; i++)
-		w_str(6, siren_tones[i].name);
-	for (i = 0; i < SND_SLOTS; i++)
-		if (own_tones[i].samples)
-			w_str(6, own_tones[i].name);
+	for (i = 0; i < TONES + SND_SLOTS; i++)
+		if (i < TONES || own_tones[i - TONES].samples)
+			w_str(6, siren_name(i, b, sizeof(b)));
 	w_int(8, category);
 	end(c, M_L_SELECT);
 }
@@ -355,43 +357,75 @@ static void list_number(struct client *c, uint32_t key, const char *id,
 static void list_wake(struct client *c)
 {
 	const char *s;
+	char b[NAME];
 	int i;
 
-	info(K_WAKE, "wecker", "Wecker");
+	info(K_WAKE, "wecker", "Alarm clock");
 	w_str(5, "mdi:alarm");
 	end(c, M_L_SWITCH);
-	info(K_WAKE_TIME, "weckzeit", "Weckzeit");
+	info(K_WAKE_TIME, "weckzeit", "Alarm time");
 	w_str(5, "mdi:clock-outline");
 	end(c, M_L_TIME);
-	info(K_WAKE_DAYS, "wecktage", "Wecktage");
+	info(K_WAKE_DAYS, "wecktage", "Alarm days");
 	w_str(5, "mdi:calendar-week");
 	for (i = 0; (s = wake_set_name(i)); i++)
-		w_str(6, s);
+		w_str(6, english(s, b, sizeof(b)));
 	end(c, M_L_SELECT);
-	info(K_RINGING, "wecker_klingelt", "Wecker klingelt");
+	info(K_RINGING, "wecker_klingelt", "Alarm ringing");
 	w_str(8, "mdi:alarm-bell");
 	end(c, M_L_BINARY);
-	list_tones(c, K_WAKE_TONE, "weckton", "Weckton", 1);
-	list_number(c, K_WAKE_VOL, "wecker_lautstaerke",
-		    "Wecker-Lautst\303\244rke", "mdi:volume-high", "%", 100);
-	list_number(c, K_WAKE_LIGHT, "wecklicht", "Wecklicht vorher",
+	list_tones(c, K_WAKE_TONE, "weckton", "Alarm sound", 1);
+	list_number(c, K_WAKE_VOL, "wecker_lautstaerke", "Alarm volume",
+		    "mdi:volume-high", "%", 100);
+	list_number(c, K_WAKE_LIGHT, "wecklicht", "Wake-up light",
 		    "mdi:weather-sunset-up", "min", WAKE_LIGHT);
-	list_number(c, K_WAKE_SNOOZE, "schlummern", "Schlummern",
+	list_number(c, K_WAKE_SNOOZE, "schlummern", "Snooze",
 		    "mdi:alarm-snooze", "min", WAKE_SNOOZE);
+}
+
+/* a tone with duration and volume, as siren.turn_on had */
+static void list_play(struct client *c, uint32_t key, const char *id,
+		      const char *tone, const char *seconds, const char *volume,
+		      const char *about)
+{
+	begin();
+	w_str(1, id);
+	w_fix(2, key);
+	arg(tone, 3, "Name of a sound in the list", NULL);
+	arg(seconds, 1, "Seconds, 0 = as usual", "0");
+	arg(volume, 1, "0 to 100, -1 = as set", "-1");
+	w_str(5, about);
+	end(c, M_L_ACTION);
+}
+
+static void list_signal(struct client *c, uint32_t key, const char *id,
+			const char *color, const char *effect,
+			const char *seconds, const char *bright, const char *about)
+{
+	begin();
+	w_str(1, id);
+	w_fix(2, key);
+	arg(color, 3, "red, blue, rainbow, #ff8800, empty = end it", NULL);
+	arg(effect, 3, "Name of a light effect, empty = Blink", "Blink");
+	arg(seconds, 1, "Seconds", "10");
+	arg(bright, 1, "0 to 100", "100");
+	w_str(5, about);
+	end(c, M_L_ACTION);
 }
 
 static void send_list(struct client *c)
 {
+	char b[NAME];
 	int i;
 
-	info(K_LIGHT, "licht", "Licht");
+	info(K_LIGHT, "licht", "Light");
 	w_int(12, 35);		/* RGB with brightness */
 	for (i = 0; led_effects[i].name; i++)
-		w_str(11, led_effects[i].name);
-	w_str(11, LED_RAINBOW_NAME);
+		w_str(11, english(led_effects[i].name, b, sizeof(b)));
+	w_str(11, english(LED_RAINBOW_NAME, b, sizeof(b)));
 	end(c, M_L_LIGHT);
 
-	info(K_MEDIA, "lautsprecher", "Lautsprecher");
+	info(K_MEDIA, "lautsprecher", "Speaker");
 	for (i = 0; i < 2; i++) {	/* 0 = media, 1 = announcements */
 		int at;
 
@@ -409,74 +443,65 @@ static void send_list(struct client *c)
 	w_int(11, 1 << 9 | 1 << 17 | 1 << 12 | 1 << 2 | 1 << 20);
 	end(c, M_L_MEDIA);
 
-	list_tones(c, K_TONE, "ton", "Ton", 0);
+	list_tones(c, K_TONE, "ton", "Sound", 0);
 
-	info(K_SIREN, "sirene", "Sirene");
+	info(K_SIREN, "sirene", "Siren");
 	w_str(5, "mdi:bullhorn");
 	end(c, M_L_SWITCH);
 
 	list_wake(c);
 
-	info(K_LUX, "helligkeit", "Helligkeit");
+	info(K_LUX, "helligkeit", "Illuminance");
 	w_str(6, "lx");
 	w_str(9, "illuminance");
 	w_int(10, 1);
 	end(c, M_L_SENSOR);
 
-	info(K_BUTTON, "taster", "Taster");
+	info(K_BUTTON, "taster", "Button");
 	w_str(8, "button");
 	w_str(9, "single");
 	w_str(9, "double");
 	w_str(9, "long");
 	end(c, M_L_EVENT);
 
-	info(K_RESTART, "neustart", "Neustart");
+	info(K_RESTART, "neustart", "Restart");
 	w_int(7, 1);		/* setting */
 	w_str(8, "restart");
 	end(c, M_L_BUTTON);
 
-	/* an action with tone, duration and volume, as siren.turn_on had */
-	begin();
-	w_str(1, "ton_abspielen");
-	w_fix(2, K_ACTION);
-	arg("ton", 3, "Name eines Tons aus der Liste", NULL);
-	arg("dauer", 1, "Sekunden, 0 = wie \303\274blich", "0");
-	arg("lautstaerke", 1, "0 bis 100, -1 = wie eingestellt", "-1");
-	w_str(5, "Spielt einen Ton auf dem Gateway");
-	end(c, M_L_ACTION);
+	list_play(c, K_PLAY, "play_sound", "sound", "duration", "volume",
+		  "Plays a sound on the gateway");
+	list_signal(c, K_LIGHT_SIGNAL, "light_signal", "color", "effect",
+		    "duration", "brightness",
+		    "Shows a light, then everything is as before");
+	/* automations made before 0.9.3 */
+	list_play(c, K_ACTION, "ton_abspielen", "ton", "dauer", "lautstaerke",
+		  "Old name of play_sound");
+	list_signal(c, K_SIGNAL, "licht_signal", "farbe", "effekt", "dauer",
+		    "helligkeit", "Old name of light_signal");
 
-	begin();
-	w_str(1, "licht_signal");
-	w_fix(2, K_SIGNAL);
-	arg("farbe", 3, "rot, blau, regenbogen, #ff8800, leer = beenden", NULL);
-	arg("effekt", 3, "Name eines Licht-Effekts, leer = Blinken", "Blinken");
-	arg("dauer", 1, "Sekunden", "10");
-	arg("helligkeit", 1, "0 bis 100", "100");
-	w_str(5, "Zeigt ein Licht, danach alles wie vorher");
-	end(c, M_L_ACTION);
-
-	list_diag(c, K_RSSI, "wlan_signal", "WLAN-Signal", "dBm",
+	list_diag(c, K_RSSI, "wlan_signal", "Wi-Fi signal", "dBm",
 		  "signal_strength", "mdi:wifi", 1);
-	list_diag(c, K_UPTIME, "laufzeit", "Laufzeit", "s", "duration",
+	list_diag(c, K_UPTIME, "laufzeit", "Uptime", "s", "duration",
 		  "mdi:timer-outline", 2);
-	list_diag(c, K_LOSSES, "wlan_abbrueche", "WLAN-Abbr\303\274che", "",
+	list_diag(c, K_LOSSES, "wlan_abbrueche", "Wi-Fi interruptions", "",
 		  NULL, "mdi:wifi-alert", 2);
-	info(K_REASON, "letzter_neustart", "Letzter Neustart");
+	info(K_REASON, "letzter_neustart", "Last restart");
 	w_str(5, "mdi:restart-alert");
 	w_int(6, 1);
 	w_int(7, 2);
 	end(c, M_L_TEXT);
-	info(K_ZIGBEE, "zigbee_firmware", "Zigbee-Firmware");
+	info(K_ZIGBEE, "zigbee_firmware", "Zigbee firmware");
 	w_str(5, "mdi:zigbee");
 	w_int(6, 1);
 	w_int(7, 2);
 	end(c, M_L_TEXT);
-	info(K_ZB_NET, "zigbee_netz", "Zigbee-Netz");
+	info(K_ZB_NET, "zigbee_netz", "Zigbee network");
 	w_str(5, "connectivity");
 	w_int(7, 1);
 	w_int(9, 2);
 	end(c, M_L_BINARY);
-	list_diag(c, K_ZB_CHANNEL, "zigbee_kanal", "Zigbee-Kanal", "", NULL,
+	list_diag(c, K_ZB_CHANNEL, "zigbee_kanal", "Zigbee channel", "", NULL,
 		  "mdi:zigbee", 0);
 
 	for (i = 0; i < UPD_N; i++) {
@@ -485,7 +510,7 @@ static void send_list(struct client *c)
 		if (i == UPD_GW)
 			info(K_UPDATE, "firmware", "Firmware");
 		else
-			info(K_ZB_UPDATE, "zigbee_update", "Zigbee-Firmware");
+			info(K_ZB_UPDATE, "zigbee_update", "Zigbee firmware");
 		w_int(7, 1);	/* setting */
 		w_str(8, "firmware");
 		end(c, M_L_UPDATE);
@@ -495,18 +520,19 @@ static void send_list(struct client *c)
 	end(c, M_LIST_DONE);
 }
 
-static const char *tone_name(void)
+/* number as from siren_find() */
+static int chosen_tone(void)
 {
 	int i;
 
 	if (own_choice[0]) {	/* may have been deleted or moved */
 		i = snd_find(own_choice);
 		if (i >= 0)
-			return own_tones[i].name;
+			return TONES + i;
 		own_choice[0] = 0;
 		cur_tone = 0;
 	}
-	return siren_tones[cur_tone].name;
+	return cur_tone;
 }
 
 static void send_lux(struct client *c)
@@ -532,17 +558,18 @@ static void send_number(struct client *c, uint32_t key, float v, int missing)
 static void send_diag(struct client *c)
 {
 	int rssi = wlan_rssi(), ch, net = jn_joined(&ch);
+	char b[NAME];
 
 	send_number(c, K_RSSI, rssi, !rssi);
 	send_number(c, K_UPTIME, uptime_s(), 0);
 	send_number(c, K_LOSSES, wlan_losses(), 0);
 	begin();
 	w_fix(1, K_REASON);
-	w_str(2, start_reason());
+	w_str(2, english(start_reason(), b, sizeof(b)));
 	end(c, M_S_TEXT);
 	begin();
 	w_fix(1, K_ZIGBEE);
-	w_str(2, jn_version_text());
+	w_str(2, english(jn_version_text(), b, sizeof(b)));
 	end(c, M_S_TEXT);
 	begin();
 	w_fix(1, K_ZB_NET);
@@ -556,6 +583,7 @@ static void send_diag(struct client *c)
 static void send_update(struct client *c, int what)
 {
 	int p = update_percent(what);
+	char b[200];
 
 	if (!update_url(what)[0])
 		return;
@@ -570,8 +598,8 @@ static void send_update(struct client *c, int what)
 	}
 	w_str(6, update_installed(what));
 	w_str(7, update_latest(what));
-	w_str(8, what == UPD_GW ? "Gateway-Firmware" : "Zigbee-Firmware");
-	w_str(9, update_result(what));
+	w_str(8, what == UPD_GW ? "Gateway firmware" : "Zigbee firmware");
+	w_str(9, english(update_result(what), b, sizeof(b)));
 	w_str(10, update_notes(what));
 	end(c, M_S_UPDATE);
 }
@@ -597,6 +625,7 @@ static void send_wake(struct client *c)
 	const struct { uint32_t key; int v; } num[] = {
 		{ K_WAKE_VOL, cfg.wk_vol }, { K_WAKE_LIGHT, cfg.wk_light },
 		{ K_WAKE_SNOOZE, cfg.wk_snooze } };
+	char b[NAME];
 	int i;
 
 	send_bool(c, K_WAKE, cfg.wk_on, M_S_SWITCH);
@@ -606,8 +635,9 @@ static void send_wake(struct client *c)
 	w_int(3, cfg.wk_time / 60);
 	w_int(4, cfg.wk_time % 60);
 	end(c, M_S_TIME);
-	send_text(c, K_WAKE_DAYS, wake_days(), M_S_SELECT);
-	send_text(c, K_WAKE_TONE, wake_tone(), M_S_SELECT);
+	send_text(c, K_WAKE_DAYS, english(wake_days(), b, sizeof(b)), M_S_SELECT);
+	send_text(c, K_WAKE_TONE, siren_name(wake_tone(), b, sizeof(b)),
+		  M_S_SELECT);
 	for (i = 0; i < 3; i++) {
 		begin();
 		w_fix(1, num[i].key);
@@ -619,6 +649,7 @@ static void send_wake(struct client *c)
 static void send_states(struct client *c)
 {
 	int m = led_state.r;
+	char b[NAME];
 
 	if (led_state.g > m)
 		m = led_state.g;
@@ -633,8 +664,7 @@ static void send_states(struct client *c)
 	w_float(4, m ? (float)led_state.r / m : 0);
 	w_float(5, m ? (float)led_state.g / m : 0);
 	w_float(6, m ? (float)led_state.b / m : 0);
-	w_str(9, led_state.rainbow ? LED_RAINBOW_NAME :
-				     led_effects[led_state.fx].name);
+	w_str(9, english(led_effect_name(), b, sizeof(b)));
 	end(c, M_S_LIGHT);
 
 	begin();
@@ -645,7 +675,7 @@ static void send_states(struct client *c)
 	w_float(3, cfg.volume / 100.0f);
 	end(c, M_S_MEDIA);
 
-	send_text(c, K_TONE, tone_name(), M_S_SELECT);
+	send_text(c, K_TONE, siren_name(chosen_tone(), b, sizeof(b)), M_S_SELECT);
 	send_bool(c, K_SIREN, siren_active(), M_S_SWITCH);
 	send_wake(c);
 	send_update(c, UPD_GW);
@@ -658,7 +688,7 @@ static void cmd_light(const uint8_t *p, const uint8_t *e)
 {
 	struct field f;
 	float cb = 1, bri = 0, rgb[3] = { 0, 0, 0 };	/* 0 is left out */
-	int on = led_state.on, has_bri = 0, has_rgb = 0, has_fx = 0, v;
+	int on = led_state.on, has_bri = 0, has_rgb = 0, has_fx = 0;
 	char fx[24] = "";
 
 	while (r_field(&p, e, &f))
@@ -683,13 +713,8 @@ static void cmd_light(const uint8_t *p, const uint8_t *e)
 		led_state.g = (int)(rgb[1] * cb * 255 + 0.5f);
 		led_state.b = (int)(rgb[2] * cb * 255 + 0.5f);
 	}
-	if (has_fx && !strcmp(fx, LED_RAINBOW_NAME)) {
-		led_state.rainbow = 1;
-		led_state.fx = 0;
-	} else if (has_fx && (v = led_effect_find(fx)) >= 0) {
-		led_state.rainbow = 0;
-		led_state.fx = v;
-	}
+	if (has_fx)
+		led_effect_set(fx);
 	led_state.on = on;
 	if (on && led_state.bri == 0)
 		led_state.bri = 255;
@@ -759,7 +784,7 @@ static void cmd_switch(const uint8_t *p, const uint8_t *e)
 {
 	struct field f;
 	uint32_t key = 0;
-	int on = 0;
+	int on = 0, no = chosen_tone();
 
 	while (r_field(&p, e, &f)) {
 		if (f.no == 1)
@@ -772,7 +797,8 @@ static void cmd_switch(const uint8_t *p, const uint8_t *e)
 	if (key != K_SIREN)
 		return;
 	if (on)
-		siren_start(tone_name(), 0, -1);
+		siren_start(no < TONES ? siren_tones[no].key :
+			    own_tones[no - TONES].name, 0, -1);
 	else if (siren_active())
 		siren_stop();
 }
@@ -838,13 +864,13 @@ static void cmd_action(const uint8_t *p, const uint8_t *e)
 			n++;	/* a number that is left out is 0 */
 		}
 	}
-	if (key == K_SIGNAL) {
+	if (key == K_SIGNAL || key == K_LIGHT_SIGNAL) {
 		if (led_signal(s[0], s[1], v[2], n > 3 ? v[3] : -1) < 0)
 			wmprintf("[api] Farbe \"%s\" oder Effekt \"%s\" "
 				 "unbekannt\r\n", s[0], s[1]);
 		return;
 	}
-	if (key != K_ACTION)
+	if (key != K_ACTION && key != K_PLAY)
 		return;
 	if (siren_find(s[0]) < 0) {
 		wmprintf("[api] Ton \"%s\" unbekannt\r\n", s[0]);

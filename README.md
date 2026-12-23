@@ -35,22 +35,22 @@ Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Mes
 
 ### Töne
 
-| Name in Home Assistant | Klang | ohne Dauer |
-|---|---|---|
-| alarm | Alarm, Zweiton | 60 s |
-| fire | Feuer, drei lange Töne | 60 s |
-| sweep | Sirene | 60 s |
-| yelp | Schnelle Sirene | 60 s |
-| hilo | Martinshorn | 60 s |
-| airraid | Luftalarm | 60 s |
-| beep | Piepton | 60 s |
-| clock | Wecker | 60 s |
-| doorbell | Türklingel | einmal |
-| knock | Türklopfen | einmal |
-| gong | Gong | einmal |
-| reminder | Erinnerung | einmal |
-| ok | Bestätigung | einmal |
-| error | Fehler | einmal |
+| Name in Home Assistant | mit `siren.turn_on` über MQTT | Klang | ohne Dauer |
+|---|---|---|---|
+| Alarm | `alarm` | Alarm, Zweiton | 60 s |
+| Fire | `fire` | Feuer, drei lange Töne | 60 s |
+| Siren | `sweep` | Sirene | 60 s |
+| Fast siren | `yelp` | Schnelle Sirene | 60 s |
+| Two-tone horn | `hilo` | Martinshorn | 60 s |
+| Air raid siren | `airraid` | Luftalarm | 60 s |
+| Beep | `beep` | Piepton | 60 s |
+| Alarm clock | `clock` | Wecker | 60 s |
+| Doorbell | `doorbell` | Türklingel | einmal |
+| Knock on the door | `knock` | Türklopfen | einmal |
+| Gong | `gong` | Gong | einmal |
+| Reminder | `reminder` | Erinnerung | einmal |
+| Confirmation | `ok` | Bestätigung | einmal |
+| Error | `error` | Fehler | einmal |
 
 Eigene Töne erscheinen unter ihrem Namen in derselben Liste und spielen ohne Dauer einmal. Ohne Browser: `POST /tone?name=...` mit Rohdaten (22050 Hz, mono, 16 Bit, Little Endian) und dem Header `X-DGW: 1`.
 
@@ -58,9 +58,9 @@ Eigene Töne erscheinen unter ihrem Namen in derselben Liste und spielen ohne Da
 
 Die Firmware spricht die "native API" von ESPHome (Port 6053) und meldet sich per mDNS als `dgw-<ID>.local` und unter ihrem Hostnamen. Auf dem Gateway läuft kein ESPHome.
 
-- **Sprachausgabe:** `tts.speak` mit dem Mediaplayer "Lautsprecher". Home Assistant wandelt den Ton in WAV mit 22050 Hz, mono um, das Gateway lädt ihn per HTTP oder HTTPS
-- **HTTPS:** TLS 1.2 mit ECDHE und AES-GCM oder ChaCha20-Poly1305. Jedes Zertifikat wird angenommen, auch selbst erstellte. Der Ton ist verschlüsselt, der Server wird aber nicht geprüft
-- **Aktionen:** `esphome.dgw_<id>_ton_abspielen` (`ton`, `dauer`, `lautstaerke`) und `esphome.dgw_<id>_licht_signal`
+- **Sprachausgabe:** `tts.speak` mit dem Mediaplayer "Speaker". Home Assistant wandelt den Ton in WAV mit 22050 Hz, mono um, das Gateway lädt ihn per HTTP oder HTTPS
+- **HTTPS:** TLS 1.2 mit ECDHE und AES-GCM oder ChaCha20-Poly1305. Jedes Zertifikat wird angenommen, auch selbst erstellte. Der Ton ist verschlüsselt, der Server wird aber nicht geprüft. Ist die Adresse, die Home Assistant nennt, nicht erreichbar, nimmt das Gateway die, von der aus es sich verbindet
+- **Aktionen:** `esphome.dgw_<id>_play_sound` (`sound`, `duration`, `volume`) und `esphome.dgw_<id>_light_signal` (`color`, `effect`, `duration`, `brightness`). Die Namen von vor 0.9.3, `ton_abspielen` und `licht_signal`, gelten weiter
 - **Verschlüsselung:** `Noise_NNpsk0_25519_ChaChaPoly_SHA256`. Home Assistant vergibt den Schlüssel beim ersten Verbinden selbst
 
 ## Flashen in zwei Stufen
@@ -90,7 +90,7 @@ make -j4 INITIAL=1
 
 Ergebnis: `out/dgw/dgw.bin` und `out/dgw-initial/dgw-initial.bin`. Mehr dazu in [mw320/README.md](mw320/README.md).
 
-Die Weboberfläche liegt in `app/web/*.html`. Ihre Texte sind deutsch, die englischen stehen in `app/web/en.json`, auch die für Meldungen des Gateways. `app/web/lang.js` tauscht sie im Browser aus. Nach Änderungen `python3 tools/make_page.py` ausführen, danach zeigt `python3 tests/host/test_page.py`, welche Übersetzung fehlt.
+Die Weboberfläche liegt in `app/web/*.html`. Ihre Texte sind deutsch, die englischen stehen in `app/web/en.json`, auch die für Meldungen des Gateways. `app/web/lang.js` tauscht sie im Browser aus. Was Home Assistant zeigt, übersetzt das Gateway selbst mit derselben Tabelle (`app/src/english.c`). Nach Änderungen `python3 tools/make_page.py` ausführen, danach zeigt `python3 tests/host/test_page.py`, welche Übersetzung fehlt.
 
 Die Router-Firmware für den Zigbee-Chip baut `python3 zigbee/bauen.py`, siehe [zigbee/README.md](zigbee/README.md).
 

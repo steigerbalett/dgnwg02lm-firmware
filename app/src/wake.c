@@ -39,12 +39,11 @@ const char *wake_days(void)
 	return sets[i].name;
 }
 
-const char *wake_tone(void)
+int wake_tone(void)
 {
 	int no = siren_find(cfg.wk_tone);
 
-	return no < 0 ? siren_tones[0].name : no < TONES ? siren_tones[no].name :
-							   own_tones[no - TONES].name;
+	return no < 0 ? 0 : no;
 }
 
 int wake_state(void)
@@ -105,7 +104,7 @@ int wake_set(const char *key, const char *v)
 			return -1;
 		cfg.wk_time = h * 60 + m;
 	} else if (!strcmp(key, "days")) {
-		for (i = 0; wake_set_name(i) && strcmp(v, sets[i].name); i++)
+		for (i = 0; wake_set_name(i) && !english_is(v, sets[i].name); i++)
 			;
 		if (!wake_set_name(i) || sets[i].days < 0)
 			return -1;

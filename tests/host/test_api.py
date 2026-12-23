@@ -86,6 +86,7 @@ class Web(http.server.BaseHTTPRequestHandler):
             except OSError:     # nach der Version hoert das Gateway auf
                 self.close_connection = True
             return
+        p = p.removeprefix("/api")
         d = tone(1000, 2) if p != "/stereo" else tone(1000, 1, 44100, 2)
         if p == "/lang":
             d = tone(700, 60)
@@ -268,7 +269,7 @@ async def update(log):
     ZB["data"] = router("26.10.0.2", b"erst kaputt")       # der erste Versuch zu schreiben scheitert
     expect(web("/config", f"upd_zb=https://{IP}:8297/local/zigbee.bin".encode())["ok"], "Adresse der Zigbee-Firmware gespeichert")
     x, e, st, hist = await connect("zigbee_update")
-    expect(len(e) == 1 and not e[0].disabled_by_default and e[0].name == "Zigbee-Firmware", "zweite Update-Entitaet erscheint")
+    expect(len(e) == 1 and not e[0].disabled_by_default and e[0].name == "Zigbee firmware", "zweite Update-Entitaet erscheint")
     k = e[0].key
     ok = await until(lambda: k in st and st[k].latest_version == "26.10.0.2")
     expect(ok and st[k].current_version == "26.10.0.1" and not st[k].in_progress, f"neue Version angeboten: {st[k].current_version} -> {st[k].latest_version}")
@@ -289,8 +290,9 @@ async def update(log):
         n = (n * 31 + b) & 0xFFFFFFFF
     p = [h.progress for h in hist if h.in_progress and h.has_progress]
     expect(ok and f"ZB fertig, Summe {n}" in log and ZB["asked"] == 1 and "Neustart" not in log and max(p) >= 70, f"zweiter Versuch gelingt, ohne neu zu laden, Fortschritt bis {max(p):.0f} %, das Gateway laeuft weiter: {status()['upd'][1]['msg']}")
+    expect(st[k].title == "Zigbee firmware" and st[k].release_summary == "JN5169 written and checked (155000 bytes). The router is running", f"  in Home Assistant: {st[k].release_summary}")
     d = {e.object_id: e.key for e in (await x.list_entities_services())[0]}
-    expect(await until(lambda: st[d["zigbee_firmware"]].state == "26.10.0.2 (aktuell)" and st[d["zigbee_netz"]].state is True), "  der Sensor zeigt die neue Version")
+    expect(await until(lambda: st[d["zigbee_firmware"]].state == "26.10.0.2 (up to date)" and st[d["zigbee_netz"]].state is True), "  der Sensor zeigt die neue Version")
     ZB["data"] = image("9.9.9")
     x.update_command(k, E.UpdateCommand.CHECK)
     expect(await until(lambda: "keine Router-Firmware" in status()["upd"][1]["msg"]) and not status()["upd"][1]["new"], "Gateway-Firmware an dieser Adresse: " + status()["upd"][1]["msg"])
@@ -481,17 +483,17 @@ async def wake(sim, log):
     sun = lambda: [x for x in log if x.startswith("SONNE")][-1]
     expect([type(by[n]).__name__ for n in WAKE] == ["SwitchInfo", "TimeInfo", "SelectInfo", "BinarySensorInfo", "SelectInfo", "NumberInfo", "NumberInfo", "NumberInfo"], "Wecker: " + ", ".join(by[n].name for n in WAKE))
     t = st[k["weckzeit"]]
-    expect(not val("wecker") and (t.hour, t.minute) == (7, 0) and val("wecktage") == "Montag bis Freitag" and val("weckton") == "Wecker" and [val(n) for n in WAKE[5:]] == [60, 15, 0] and val("wecker_klingelt") is False, "  Vorgaben: aus, 7:00, Montag bis Freitag, 60 %, 15 min Licht, kein Schlummern")
-    expect(by["wecktage"].options == ["Einmal", "Täglich", "Montag bis Freitag", "Samstag und Sonntag", "Eigene Tage"] and by["weckton"].options == by["ton"].options and (by["wecklicht"].max_value, by["schlummern"].max_value, by["wecker_lautstaerke"].max_value) == (60, 30, 100), "  Auswahl und Grenzen")
+    expect(not val("wecker") and (t.hour, t.minute) == (7, 0) and val("wecktage") == "Monday to Friday" and val("weckton") == "Alarm clock" and [val(n) for n in WAKE[5:]] == [60, 15, 0] and val("wecker_klingelt") is False, "  Vorgaben: aus, 7:00, Montag bis Freitag, 60 %, 15 min Licht, kein Schlummern")
+    expect(by["wecktage"].options == ["Once", "Daily", "Monday to Friday", "Saturday and Sunday", "Other days"] and by["weckton"].options == by["ton"].options and (by["wecklicht"].max_value, by["schlummern"].max_value, by["wecker_lautstaerke"].max_value) == (60, 30, 100), "  Auswahl und Grenzen")
     c.time_command(k["weckzeit"], 7, 5, 0)
-    c.select_command(k["wecktage"], "Einmal")
+    c.select_command(k["wecktage"], "Once")
     c.select_command(k["weckton"], "Alarm")
     c.number_command(k["wecker_lautstaerke"], 100)
     c.number_command(k["wecklicht"], 1)
     c.switch_command(k["wecker"], True)
     await asyncio.sleep(0.5)
     t, s = st[k["weckzeit"]], status()
-    expect(val("wecker") and (t.hour, t.minute) == (7, 5) and val("wecktage") == "Einmal" and val("weckton") == "Alarm" and val("wecker_lautstaerke") == 100 and val("wecklicht") == 1, "  aus Home Assistant gestellt")
+    expect(val("wecker") and (t.hour, t.minute) == (7, 5) and val("wecktage") == "Once" and val("weckton") == "Alarm" and val("wecker_lautstaerke") == 100 and val("wecklicht") == 1, "  aus Home Assistant gestellt")
     expect(s["cfg"]["wk_time"] == 425 and s["cfg"]["wk_days"] == 0 and s["cfg"]["wk_tone"] == "alarm" and s["next"].endswith("07:05"), f"  die Weboberflaeche sieht dasselbe, naechster Termin {s['next']}")
     clock(7 * 3600 + 4 * 60 + 50)
     expect(await until(lambda: any(x.startswith("SONNE") for x in log), 3) and not val("wecker_klingelt"), "  das Licht beginnt vor dem Ton")
@@ -506,7 +508,7 @@ async def wake(sim, log):
     sim.send_signal(signal.SIGUSR1)
     expect(await until(lambda: not val("wecker_klingelt") and not val("wecker") and sun() == "SONNE 0") and not ev and "next" not in status(), "  die Taste beendet ihn, danach ist er aus (einmal)")
     c.number_command(k["schlummern"], 5)
-    c.select_command(k["wecktage"], "Täglich")
+    c.select_command(k["wecktage"], "Daily")
     c.switch_command(k["wecker"], True)
     await asyncio.sleep(0.3)
     clock(7 * 3600 + 4 * 60 + 58)
@@ -519,15 +521,15 @@ async def wake(sim, log):
     expect(await until(lambda: val("wecker_klingelt")), "  Ausprobieren in der Weboberflaeche")
     c.switch_command(k["sirene"], False)
     expect(await until(lambda: status()["wake"] == 0 and not val("wecker_klingelt")), "  Sirene in Home Assistant aus: beendet")
-    c.select_command(k["wecktage"], "Eigene Tage")
+    c.select_command(k["wecktage"], "Other days")
     c.select_command(k["weckton"], "gibt es nicht")
     c.number_command(k["wecklicht"], 61)
     c.number_command(k["schlummern"], -4)
     await asyncio.sleep(0.4)
-    expect(val("wecktage") == "Täglich" and val("weckton") == "Alarm" and val("wecklicht") == 60 and val("schlummern") == 0, "  unmoegliche Werte")
+    expect(val("wecktage") == "Daily" and val("weckton") == "Alarm" and val("wecklicht") == 60 and val("schlummern") == 0, "  unmoegliche Werte")
     web("/config", b"wk_time=425&wk_days=20")
     await asyncio.sleep(0.4)
-    expect(val("wecktage") == "Eigene Tage", "  Tage aus der Weboberflaeche stehen dort als Eigene Tage")
+    expect(val("wecktage") == "Other days", "  Tage aus der Weboberflaeche stehen dort als Eigene Tage")
     await c.disconnect()
 
 
@@ -567,15 +569,16 @@ async def main():
     expect(i.name == "dgw-a1b2c3" and i.mac_address == "04:CF:8C:A1:B2:C3" and i.esphome_version == VERSION and i.api_encryption_supported and i.api_encryption_provisionable and i.webserver_port == 80, f"Geraet: {i.name} {i.mac_address} {i.model} {i.manufacturer} {i.friendly_name} API {c.api_version}")
     ents, svcs = await c.list_entities_services()
     by = {e.object_id: e for e in ents}
-    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "firmware", "zigbee_update", *WAKE} and len(svcs) == 2, "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
-    expect(len(by["licht"].effects) == 7 and by["licht"].supported_color_modes == [35], f"Effekte {by['licht'].effects}")
-    expect(len(by["ton"].options) == 14 and "Türklopfen" in by["ton"].options, f"Toene {by['ton'].options}")
+    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "firmware", "zigbee_update", *WAKE} and len(svcs) == 4 and all(e.name.isascii() for e in ents), "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
+    expect(by["licht"].effects == ["Steady", "Blink", "Fast blink", "Flash", "Pulse", "SOS", "Rainbow"] and by["licht"].supported_color_modes == [35], f"Effekte {by['licht'].effects}")
+    expect(len(by["ton"].options) == 14 and "Knock on the door" in by["ton"].options and all(o.isascii() for o in by["ton"].options), f"Toene {by['ton'].options}")
     f = by["lautsprecher"].supported_formats
     expect([(x.format, x.sample_rate, x.num_channels, x.purpose, x.sample_bytes) for x in f] == [("wav", 22050, 1, 0, 2), ("wav", 22050, 1, 1, 2)], f"Formate, Funktionen {E.MediaPlayerEntityFeature(by['lautsprecher'].feature_flags)!r}")
     off = {e.object_id for e in ents if e.disabled_by_default}
     expect(off == {"wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal"} and all(by[k].entity_category == E.EntityCategory.DIAGNOSTIC for k in off), "Diagnose-Sensoren sind da, aber deaktiviert, alles andere aktiviert")
-    svc, sig = svcs
-    expect([a.name for a in svc.args] == ["ton", "dauer", "lautstaerke"], f"Aktion {svc.name}: {svc.args}")
+    svc, sig, old, old_sig = svcs
+    expect([(s.name, [a.name for a in s.args]) for s in svcs] == [("play_sound", ["sound", "duration", "volume"]), ("light_signal", ["color", "effect", "duration", "brightness"]), ("ton_abspielen", ["ton", "dauer", "lautstaerke"]), ("licht_signal", ["farbe", "effekt", "dauer", "helligkeit"])],
+           f"Aktionen, die frueheren Namen gelten weiter: {[s.name for s in svcs]}")
 
     def on_state(s):
         (ev.append if isinstance(s, E.Event) else lambda x: st.__setitem__(x.key, x))(s)
@@ -586,21 +589,22 @@ async def main():
     expect(st[X].state == 214 and st[T].state == "Alarm" and st[S].state is False and abs(st[M].volume - 0.6) < 1e-6 and st[M].state == 1, "Zustaende beim Start")
 
     D = [st[by[k].key] for k in ("wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart")]
-    expect(D[0].state == -61 and D[1].state > 0 and D[2].state == 0 and D[3].state == "Strom eingeschaltet", f"Diagnose-Werte: {[x.state for x in D]}")
+    expect(D[0].state == -61 and D[1].state > 0 and D[2].state == 0 and D[3].state == "power turned on", f"Diagnose-Werte: {[x.state for x in D]}")
     Z = [st[by[k].key] for k in ("zigbee_firmware", "zigbee_netz", "zigbee_kanal")]
-    expect(Z[0].state == "26.10.0.1, neuer ist 26.10.0.2" and isinstance(Z[1], E.BinarySensorState) and Z[1].state is True and by["zigbee_netz"].device_class == "connectivity" and Z[2].state == 15 and not Z[2].missing_state, f"Zigbee: {[x.state for x in Z]}")
-    expect(sig.name == "licht_signal" and [a.name for a in sig.args] == ["farbe", "effekt", "dauer", "helligkeit"], f"Aktion {sig.name}")
-    await c.execute_service(sig, {"farbe": "rot", "effekt": "", "dauer": 10, "helligkeit": 100})
-    await c.execute_service(sig, {"farbe": "grün", "effekt": "SOS", "dauer": 3, "helligkeit": 40})
-    await c.execute_service(sig, {"farbe": "", "effekt": "", "dauer": 0, "helligkeit": 0})
+    expect(Z[0].state == "26.10.0.1, newer is 26.10.0.2" and isinstance(Z[1], E.BinarySensorState) and Z[1].state is True and by["zigbee_netz"].device_class == "connectivity" and Z[2].state == 15 and not Z[2].missing_state, f"Zigbee: {[x.state for x in Z]}")
+    await c.execute_service(sig, {"color": "red", "effect": "", "duration": 10, "brightness": 100})
+    await c.execute_service(old_sig, {"farbe": "grün", "effekt": "SOS", "dauer": 3, "helligkeit": 40})
+    await c.execute_service(sig, {"color": "", "effect": "", "duration": 0, "brightness": 0})
     await asyncio.sleep(0.4)
-    expect(log[-3:] == ["SIGNAL rot//10/100", "SIGNAL grün/SOS/3/40", "SIGNAL //0/0"], f"Lichtsignal: {log[-3:]}")
+    expect(log[-3:] == ["SIGNAL red//10/100", "SIGNAL grün/SOS/3/40", "SIGNAL //0/0"], f"Lichtsignal: {log[-3:]}")
     c.light_command(L, state=True, brightness=0.5, rgb=(1.0, 0.5, 0.0), color_brightness=0.8)
     await asyncio.sleep(0.4)
     expect(log[-1] == "LED an=1 bri=128 rgb=204,102,0 fx=steady regenbogen=0" and st[L].state and abs(st[L].color_brightness - 0.8) < 0.01, "Licht: " + log[-1])
-    c.light_command(L, effect="Regenbogen")
-    await asyncio.sleep(0.3)
-    expect("regenbogen=1" in log[-1] and "an=1" in log[-1] and st[L].effect == "Regenbogen", "Effekt Regenbogen")
+    for name in ("Rainbow", "Fast blink", "Regenbogen"):
+        c.light_command(L, effect=name)
+        await asyncio.sleep(0.3)
+        rainbow = name != "Fast blink"
+        expect(f"fx={'steady' if rainbow else 'fast'} regenbogen={rainbow:d}" in log[-1] and "an=1" in log[-1] and st[L].effect == ("Rainbow" if rainbow else name), f"Effekt {name}")
     c.light_command(L, effect="SOS", state=True)
     await asyncio.sleep(0.3)
     expect("fx=sos regenbogen=0" in log[-1], "Effekt SOS")
@@ -665,6 +669,18 @@ async def main():
         expect(text in tts() and seen[-1] == 1, f"{path}: {tts()} ({dt:.1f} s)")
     s, seen, dt = await play("http://homeassistant.local:8199/kurz")
     expect(tts() == "ok" and max(map(abs, s)) > 3000, "Name .local: Adresse von Home Assistant genommen")
+    # mit https nennt Home Assistant zuerst seine externe Adresse, und die geht im Haus oft nicht ("extern": dort ist niemand)
+    s, seen, dt = await play("http://ha.extern.test:8199/api/kurz")
+    expect(tts() == "ok" and max(map(abs, s)) > 3000, "externe Adresse nicht erreichbar: dieselbe Adresse wie die Verbindung von Home Assistant genommen")
+    usual = http.server.ThreadingHTTPServer((IP, 8123), Web)
+    threading.Thread(target=usual.serve_forever, daemon=True).start()
+    s, seen, dt = await play("http://ha.extern.test:81/api/kurz")
+    expect(tts() == "ok" and max(map(abs, s)) > 3000, "  im Router ein anderer Port: dort den ueblichen genommen")
+    usual.shutdown(), usual.server_close()
+    s, seen, dt = await play("http://ha.extern.test:82/api/kurz", wait=1.5)
+    expect(tts() == "Fehler: Home Assistant ist unter ha.extern.test:82 nicht erreichbar" and seen[-1] == 1, f"  auch dort niemand: {tts()}")
+    s, seen, dt = await play("http://radio.extern.test:8199/kurz", wait=1.5)
+    expect("radio.extern.test:8199 nicht erreichbar" in tts(), f"  eine fremde Adresse bleibt, wie sie ist: {tts()}")
 
     # https mit selbst erstellten Zertifikaten, Verfahren wie Home Assistant ("modern")
     for no, (alg, chain, ciphers) in enumerate((("rsa:2048", 0, HA), ("rsa:4096", 1, HA), ("ec:prime256v1", 0, HA), ("ec:secp384r1", 1, HA), ("rsa:2048", 0, "ECDHE-RSA-AES128-GCM-SHA256"), ("rsa:2048", 0, "ECDHE-RSA-AES256-GCM-SHA384"), ("ec:prime256v1", 0, "ECDHE-ECDSA-CHACHA20-POLY1305"))):
@@ -714,10 +730,10 @@ async def main():
 
     # Sirene, Auswahl, Aktion
     a = size()
-    c.select_command(T, "Wecker")
+    c.select_command(T, "Alarm clock")
     c.switch_command(S, True)
     await asyncio.sleep(0.6)
-    expect(st[T].state == "Wecker" and st[S].state and abs(freq(spk(a)[loud(spk(a))[0]:][:2500]) - 2093) < 60, "Sirene mit gewaehltem Ton")
+    expect(st[T].state == "Alarm clock" and st[S].state and abs(freq(spk(a)[loud(spk(a))[0]:][:2500]) - 2093) < 60, "Sirene mit gewaehltem Ton")
     a = size()
     s, seen, dt = await play("/kurz")
     await asyncio.sleep(0.8)
@@ -730,17 +746,17 @@ async def main():
     expect(st[S].state is False and size() - a < 1500, "Sirene am Taster beendet, Home Assistant sieht es")
     expect(not ev, "  ohne Taster-Ereignis")
     a = size()
-    await c.execute_service(svc, {"ton": "beep", "dauer": 1, "lautstaerke": 30})
+    await c.execute_service(svc, {"sound": "Beep", "duration": 1, "volume": 30})
     await asyncio.sleep(1.8)
     s = spk(a)
     expect(st[S].state is False and abs((loud(s)[1] - loud(s)[0]) / 44100 - 0.95) < 0.15 and 2900 < max(map(abs, s)) <= 3000, "Aktion: 1 s Piepton mit 30 %")
     a = size()
-    await c.execute_service(svc, {"ton": "Gong", "dauer": 0, "lautstaerke": -1})
+    await c.execute_service(old, {"ton": "Gong", "dauer": 0, "lautstaerke": -1})
     await asyncio.sleep(1)
     expect(st[S].state and max(map(abs, spk(a))) > 5000, "Aktion: Gong, Standardwerte")
     c.switch_command(S, False)
     a = size()
-    await c.execute_service(svc, {"ton": "beep", "dauer": 1, "lautstaerke": 0})
+    await c.execute_service(svc, {"sound": "beep", "duration": 1, "volume": 0})
     await asyncio.sleep(1.6)
     expect(max(map(abs, spk(a)[3000:] or [1])) == 0, "Aktion: Lautstaerke 0 ist still")
 

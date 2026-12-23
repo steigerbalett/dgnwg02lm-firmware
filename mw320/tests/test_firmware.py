@@ -320,16 +320,16 @@ async def part_ha():
     expect(*(lambda r: (r[0], f"Lichtsensor: dunkel, Rohwert {r[1]}"))(await raw(0, 0)))
     c.light_command(L, state=True, brightness=0.5, rgb=(1.0, 0.5, 0.0), color_brightness=0.8)
     expect(await wait(d, lambda: st[L].state and abs(st[L].brightness - 0.5) < 0.01 and abs(st[L].green - 0.5) < 0.01), "Licht: Farbe und Helligkeit")
-    c.light_command(L, state=True, effect="Regenbogen")
-    expect(await wait(d, lambda: st[L].effect == "Regenbogen"), "Effekt Regenbogen")
+    c.light_command(L, state=True, effect="Rainbow")
+    expect(await wait(d, lambda: st[L].effect == "Rainbow"), "Effekt Regenbogen")
     n = os.path.getsize(d.pcm)
-    await c.execute_service(svcs[0], {"ton": "beep", "dauer": 1, "lautstaerke": 30})
+    await c.execute_service(svcs[0], {"sound": "beep", "duration": 1, "volume": 30})
     expect(await wait(d, lambda: os.path.getsize(d.pcm) - n > 60000), "Aktion: Ton")
     await sleep(1)
     T.server(8197)
     T.server(8196, ["rsa:2048"])
     T.server(8194, ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1"])
-    for url in (f"http://{emu.PC}:8197/", f"https://{emu.PC}:8196/", f"https://{emu.PC}:8194/", "http://homeassistant.local:8197/"):
+    for url in (f"http://{emu.PC}:8197/", f"https://{emu.PC}:8196/", f"https://{emu.PC}:8194/", "http://homeassistant.local:8197/", f"http://{emu.PC.rsplit('.', 1)[0]}.77:8197/api/"):      # unter der letzten ist niemand
         n, seen, t = os.path.getsize(d.pcm), [], clock()
         c.media_player_command(M, media_url=url, announcement=True)
 
@@ -349,14 +349,14 @@ async def part_ha():
     # Wecker stellen und ausprobieren
     k = {n: by[n] for n in ("wecker", "weckzeit", "wecktage", "weckton", "wecklicht", "wecker_lautstaerke", "schlummern", "wecker_klingelt")}
     c.time_command(k["weckzeit"], 6, 15, 0)
-    c.select_command(k["wecktage"], "Samstag und Sonntag")
+    c.select_command(k["wecktage"], "Saturday and Sunday")
     c.select_command(k["weckton"], "Gong")
     c.number_command(k["wecklicht"], 25)
     c.number_command(k["wecker_lautstaerke"], 45)
     c.switch_command(k["wecker"], True)
     ok = await wait(d, lambda: st[k["wecker"]].state and st[k["wecker_lautstaerke"]].state == 45, 10)
     s = json.loads((await web("/status"))[1])
-    expect(ok and (st[k["weckzeit"]].hour, st[k["weckzeit"]].minute, st[k["wecktage"]].state, st[k["weckton"]].state, st[k["wecklicht"]].state) == (6, 15, "Samstag und Sonntag", "Gong", 25)
+    expect(ok and (st[k["weckzeit"]].hour, st[k["weckzeit"]].minute, st[k["wecktage"]].state, st[k["weckton"]].state, st[k["wecklicht"]].state) == (6, 15, "Saturday and Sunday", "Gong", 25)
            and datetime.datetime.strptime(s["next"], "%Y-%m-%d %H:%M").isoweekday() > 5 and s["next"].endswith("06:15"), f"Wecker gestellt, naechster Termin {s['next']}")
     await web("/test/wake?on=1", b"")
     ok = await wait(d, lambda: st[k["wecker_klingelt"]].state and st[by["sirene"]].state, 8)
@@ -409,7 +409,7 @@ async def part_zigbee():
     ha, by, st, _ = await session(d, await set_key(), "")
     seen, z = [], by["zigbee_firmware"]
     ha.subscribe_states(lambda s: seen.append(s.state) if s.key == z and seen[-1:] != [s.state] else None)
-    expect(await wait(d, lambda: seen[-1:] == ["26.10.0.2 (aktuell)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
+    expect(await wait(d, lambda: seen[-1:] == ["26.10.0.2 (up to date)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
     c, b = await web("/jn5169/net")
     expect(c == 200 and json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.2 (aktuell)"}, "Zustand des Zigbee-Netzes, Version: " + b.decode())
     c, b = await web("/jn5169/info", b"")
@@ -427,7 +427,7 @@ async def part_zigbee():
     f = await d.flash("zigbee-flash")
     expect(bytes(f[:len(body)]) == body and set(f[len(body):]) == {255}, "Inhalt im Zigbee-Chip stimmt")
     expect(not d.find("zigbee", "gestoert"), "keine gestoerte Anfrage")
-    expect(await wait(d, lambda: seen[-2:] == ["nicht erkannt", "26.10.0.2 (aktuell)"], 30), f"der Sensor folgt dem Flashen: {seen}")
+    expect(await wait(d, lambda: seen[-2:] == ["not recognised", "26.10.0.2 (up to date)"], 30), f"der Sensor folgt dem Flashen: {seen}")
     await ha.disconnect(force=True)
     c, b = await web("/jn5169/net")
     expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.2 (aktuell)"}, "Router laeuft wieder")
@@ -702,7 +702,7 @@ async def part_wecker():
     expect(s["next"] == "2026-07-15 07:00" and not s["wake"] and not s["siren"] and red(m)[-1] == 0, f"  Ring aus, naechster Termin {s['next']}")
     for k, v in (("time", "05:45:00"), ("days", "T\u00e4glich"), ("tone", "Gong"), ("volume", "35"), ("light", "0"), ("snooze", "9")):
         broker.send("dgw/a1b2c3/wake/" + k, v)
-    want = {"on": "ON", "time": "05:45:00", "days": "T\u00e4glich", "ringing": "OFF", "tone": "Gong", "volume": 35, "light": 0, "snooze": 9}
+    want = {"on": "ON", "time": "05:45:00", "days": "Daily", "ringing": "OFF", "tone": "Gong", "volume": 35, "light": 0, "snooze": 9}
     expect(await wait(d, lambda: json.loads(status()) == want, 10), f"  aus Home Assistant neu gestellt: {status()}")
     n = d.mark()
     await web("/reboot", b"")
@@ -847,7 +847,7 @@ async def part_dauer():
     for i in range(rounds):
         c, by, st, svcs = await session(d, key, "")
         L, M = by["licht"], by["lautsprecher"]
-        c.light_command(L, state=True, rgb=(i % 2, 1.0, 0.0), effect="Regenbogen" if i % 3 else "Pulsieren")
+        c.light_command(L, state=True, rgb=(i % 2, 1.0, 0.0), effect="Rainbow" if i % 3 else "Pulse")
         n, t = os.path.getsize(d.pcm), clock()
         c.media_player_command(M, media_url=f"https://{emu.PC}:8196/", announcement=True)
         ok = await wait(d, lambda: os.path.getsize(d.pcm) - n > 150000, 30)

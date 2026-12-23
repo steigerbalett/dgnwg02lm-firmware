@@ -83,7 +83,7 @@ Die Initial-Version richtet nur das WLAN ein und nimmt Updates an. Die normale F
 3. Bei Bedarf den **Namen im Netzwerk** ändern.
 4. Den Zigbee-Chip mit der [Router-Firmware](#9-zigbee-chip) flashen, wenn das Gateway dein Zigbee-Netz erweitern soll.
 
-Oben rechts schaltest du die Weboberfläche zwischen Deutsch und Englisch um. Die Wahl gilt für diesen Browser. Die Namen in Home Assistant bleiben deutsch.
+Oben rechts schaltest du die Weboberfläche zwischen Deutsch und Englisch um. Die Wahl gilt für diesen Browser. In Home Assistant heißt alles englisch.
 
 ## 7. WLAN einrichten
 
@@ -103,7 +103,23 @@ Das Gateway öffnet das WLAN `DGNWG02LM-xxxx`, wenn es keine WLAN-Daten hat oder
 2. In Home Assistant erscheint das Gateway unter **Einstellungen > Geräte & Dienste** als ESPHome-Gerät. Hinzufügen und bestätigen, ein Schlüssel ist nicht nötig. Erscheint es nicht: **Integration hinzufügen > ESPHome**, IP-Adresse und Port `6053`.
 3. Home Assistant vergibt danach von selbst einen Schlüssel, ab dann ist die Verbindung verschlüsselt.
 
-Es gibt Licht, Lautsprecher, Ton, Sirene, Helligkeit, Taster, Neustart und den [Wecker](#wecker). Zuerst deaktiviert sind WLAN-Signal, Laufzeit, WLAN-Abbrüche, letzter Neustart, Zigbee-Firmware, Zigbee-Netz und Zigbee-Kanal. Sie lassen sich dort einzeln einschalten.
+Alles heißt dort englisch:
+
+| In Home Assistant | Bedeutung |
+|---|---|
+| Light | LED-Ring mit Farbe, Helligkeit und Effekten |
+| Speaker | Lautsprecher für Ansagen und Musik |
+| Sound | Ton, den die Sirene spielt |
+| Siren | Sirene ein und aus |
+| Illuminance | Helligkeit im Raum in Lux |
+| Button | Taster: kurz, doppelt, lang |
+| Restart | Neustart |
+| Firmware, Zigbee firmware | Updates für das Gateway und den Zigbee-Chip |
+| Alarm ... | der [Wecker](#wecker) |
+
+Zuerst deaktiviert sind Wi-Fi signal, Uptime, Wi-Fi interruptions (WLAN-Abbrüche), Last restart (Grund des letzten Neustarts), Zigbee firmware, Zigbee network und Zigbee channel. Sie lassen sich dort einzeln einschalten.
+
+Hast du das Gateway schon mit einer Fassung vor 0.9.3 hinzugefügt, behalten die Entitäten ihre IDs, zum Beispiel `light.xiaomi_gateway_2_licht`. Ändern musst du nur Automationen, die mit `select.select_option` einen Ton oder die Wecktage auswählen: Dort gilt jetzt der englische Name, zum Beispiel `Fire` statt `Feuer`.
 
 ```yaml
 # Ansage
@@ -111,20 +127,37 @@ action: tts.speak
 target:
   entity_id: tts.dein_tts_dienst
 data:
-  media_player_entity_id: media_player.xiaomi_gateway_2_lautsprecher
+  media_player_entity_id: media_player.xiaomi_gateway_2_speaker
   message: Die Waschmaschine ist fertig.
 ```
 
 ```yaml
 # Alarmton, a1b2c3 = Geräte-ID aus der Übersicht. Alle drei Angaben sind nötig
-action: esphome.dgw_a1b2c3_ton_abspielen
+action: esphome.dgw_a1b2c3_play_sound
 data:
-  ton: Feuer
-  dauer: 60          # Sekunden, 0 = wie üblich für diesen Ton
-  lautstaerke: 80    # -1 = wie eingestellt
+  sound: Fire
+  duration: 60    # Sekunden, 0 = wie üblich für diesen Ton
+  volume: 80      # -1 = wie eingestellt
 ```
 
-Für die Sprachausgabe lädt das Gateway den Ton von Home Assistant. Unter **Einstellungen > System > Netzwerk** muss dafür die interne URL stimmen. `https://` geht auch mit eigenem Zertifikat. Das TLS-Profil darf nicht nur TLS 1.3 erlauben ("Modern v6"), das kann das Gateway nicht.
+```yaml
+# Lichtsignal, danach leuchtet der Ring wie vorher. Alle vier Angaben sind nötig
+action: esphome.dgw_a1b2c3_light_signal
+data:
+  color: red          # auch #ff8800 oder rainbow, leer = beenden
+  effect: Fast blink  # Steady, Blink, Fast blink, Flash, Pulse, SOS
+  duration: 10        # Sekunden
+  brightness: 100
+```
+
+Die Aktionen hießen vor 0.9.3 `ton_abspielen` und `licht_signal`. Diese Namen gelten weiter, auch mit den deutschen Bezeichnungen für Töne, Farben und Effekte.
+
+Für die Sprachausgabe lädt das Gateway den Ton von Home Assistant. Die Adresse dafür steht unter **Einstellungen > System > Netzwerk**:
+
+- Ohne https nimmt Home Assistant zuerst die URL für das lokale Netzwerk.
+- Mit https nimmt es zuerst die für das Internet. IP-Adressen überspringt es dann, trag also einen Namen ein, zum Beispiel `https://homeassistant.local:8123`. Home Assistant muss die Adresse auch selbst erreichen, sonst bleibt es still. Im Zweifel lass das Feld für das Internet leer.
+
+Erreicht das Gateway diese Adresse nicht, versucht es ab Version 0.9.3 die, von der aus sich Home Assistant mit ihm verbindet. `https://` geht auch mit eigenem Zertifikat. Das TLS-Profil darf nicht nur TLS 1.3 erlauben ("Modern v6"), das kann das Gateway nicht.
 
 ### Über MQTT
 
@@ -133,7 +166,7 @@ Für die Sprachausgabe lädt das Gateway den Ton von Home Assistant. Unter **Ein
 ```yaml
 action: siren.turn_on
 target:
-  entity_id: siren.xiaomi_gateway_2_sirene
+  entity_id: siren.xiaomi_gateway_2_siren
 data:
   tone: fire
   duration: 60
@@ -148,16 +181,16 @@ Der Ring wird langsam hell wie bei einem Sonnenaufgang, dann erklingt der Ton un
 
 | In Home Assistant | Bedeutung |
 |---|---|
-| Wecker | ein und aus. Ausschalten beendet ihn auch, während er klingelt |
-| Weckzeit | Stunde und Minute |
-| Wecktage | Einmal, Täglich, Montag bis Freitag, Samstag und Sonntag. "Eigene Tage" steht dort, wenn du in der Weboberfläche andere gewählt hast |
-| Wecker klingelt | für Automationen, zum Beispiel für die Rollläden |
-| Weckton | alle Töne, auch eigene |
-| Wecker-Lautstärke | gilt auch nachts, der Nachtmodus dämpft sie nicht |
-| Wecklicht vorher | so viele Minuten vor der Weckzeit beginnt das Licht, 0 = erst mit dem Ton |
-| Schlummern | 0 = ein Druck auf die Taste beendet den Wecker. Sonst klingelt er nach so vielen Minuten noch einmal, ein zweiter Druck beendet ihn |
+| Alarm clock | ein und aus. Ausschalten beendet ihn auch, während er klingelt |
+| Alarm time | Weckzeit, Stunde und Minute |
+| Alarm days | Once (einmal), Daily (täglich), Monday to Friday, Saturday and Sunday. "Other days" steht dort, wenn du in der Weboberfläche andere gewählt hast |
+| Alarm ringing | klingelt gerade, für Automationen, zum Beispiel für die Rollläden |
+| Alarm sound | Weckton, alle Töne, auch eigene |
+| Alarm volume | Lautstärke des Weckers, gilt auch nachts, der Nachtmodus dämpft sie nicht |
+| Wake-up light | Wecklicht: so viele Minuten vor der Weckzeit beginnt das Licht, 0 = erst mit dem Ton |
+| Snooze | Schlummern: 0 = ein Druck auf die Taste beendet den Wecker. Sonst klingelt er nach so vielen Minuten noch einmal, ein zweiter Druck beendet ihn |
 
-Ohne Tastendruck hört er nach 10 Minuten auf. "Einmal" schaltet sich danach von selbst aus.
+Ohne Tastendruck hört er nach 10 Minuten auf. "Once" schaltet sich danach von selbst aus.
 
 Das Gateway weckt selbst, auch wenn WLAN oder Home Assistant gerade fehlen. **Nach einem Stromausfall kennt es die Uhrzeit nicht mehr** und holt sie von Home Assistant, sonst nach 2 Minuten von einem Zeitserver im Internet. Erst dann kann es wieder wecken. Bis zu 5 Minuten nach der Weckzeit holt es den Wecker nach. Verlass dich bei wichtigen Terminen nicht nur auf diesen Wecker.
 
@@ -165,7 +198,7 @@ Das Gateway weckt selbst, auch wenn WLAN oder Home Assistant gerade fehlen. **Na
 # morgen früh um 6:30 Uhr wecken
 action: time.set_value
 target:
-  entity_id: time.xiaomi_gateway_2_weckzeit
+  entity_id: time.xiaomi_gateway_2_alarm_time
 data:
   time: "06:30:00"
 ```
@@ -271,7 +304,7 @@ Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
 | Update: "github.com ist nicht erreichbar" oder "Name github.com nicht gefunden" | Das Gateway braucht dafür Internet. Im Router prüfen, ob es gesperrt ist (Kindersicherung) |
 | Update: "Die Unterschrift der Firmware ist falsch" | Noch einmal versuchen. Bleibt es dabei, nicht installieren und im Repo ein Issue öffnen |
 | Der Wecker klingelt nicht | Steht in der Übersicht die richtige Uhrzeit? Wenn nicht, erreicht das Gateway weder Home Assistant noch den Zeitserver. Unter **Einstellungen > Uhrzeit** geht auch dein Router, zum Beispiel `fritz.box` |
-| Keine Sprachausgabe | interne URL und TLS-Profil in Home Assistant prüfen, siehe [Home Assistant](#8-home-assistant) |
+| Keine Sprachausgabe | Die Weboberfläche nennt den Grund in der Übersicht. "Home Assistant ist unter ... nicht erreichbar": die Adressen in Home Assistant prüfen, siehe [Home Assistant](#8-home-assistant) |
 | Zigbee-Zustand "meldet sein Netz aber nicht" | Router-Firmware ist älter als 26.10.0.1, die [neueste einspielen](#später-aktualisieren) |
 | Zigbee-Firmware "neuer ist ..." | [Neueste einspielen](#später-aktualisieren), ohne "Zigbee-Netz löschen". Das ist nicht dringend, solange der Router läuft |
 | Zigbee-Firmware "nicht erkannt" | Auf dem Chip ist eine andere oder sehr alte Firmware, oder keine. Zeigt "Chip-Info" den Chip an, die [Router-Firmware aufspielen](#9-zigbee-chip) |

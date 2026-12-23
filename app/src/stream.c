@@ -35,7 +35,7 @@ static uint32_t job_peer;
 static volatile int job;	/* STREAM_LOOK and so on, 0 = nothing */
 static int started_up;
 
-static char last[96] = "noch nichts abgespielt";	/* for the web page */
+static char last[144] = "noch nichts abgespielt";	/* for the web page */
 static uint32_t st_bytes, st_empty;
 
 /* ---- reading side, called by the audio thread ---- */
@@ -254,11 +254,14 @@ static int fail_host(const char *what, const char *host)
 	return fail(why);
 }
 
-static int no_server(const char *host)
+static int no_server(const char *host, int port)
 {
-	return speech ? fail("Home Assistant ist unter seiner internen URL "
-			     "nicht erreichbar") :
-			fail_host("%s ist nicht erreichbar", host);
+	char at[90];
+
+	if (!speech)
+		return fail_host("%s ist nicht erreichbar", host);
+	snprintf(at, sizeof(at), "%s:%d", host, port);
+	return fail_host("Home Assistant ist unter %s nicht erreichbar", at);
 }
 
 /* the header after a 301, 302 ... */
@@ -281,8 +284,13 @@ static int read_moved(void)
 	return fail("Weiterleitung ohne Adresse");
 }
 
+/* Where to connect to: as the address says, or to Home Assistant at the address
+ * its own connection comes from, with the port of the address or the usual one */
+enum { AS_SAID, SAME_PORT, USUAL_PORT, WAYS };
+#define HA_PORT 8123
+
 /* 0 = the body comes, 1 = the file is where "moved" says, -1 = error */
-static int request(const char *url, uint32_t peer)
+static int request(const char *url, uint32_t peer, int way)
 {
 	static char host[80], line[160];
 	struct sockaddr_in sa;
@@ -318,7 +326,11 @@ static int request(const char *url, uint32_t peer)
 	sa.sin_family = AF_INET;
 	sa.sin_port = htons(port);
 	n = strlen(host);
-	if (!inet_aton(host, &sa.sin_addr)) {
+	if (way != AS_SAID) {
+		sa.sin_addr.s_addr = peer;
+		if (way == USUAL_PORT)
+			sa.sin_port = htons(HA_PORT);
+	} else if (!inet_aton(host, &sa.sin_addr)) {
 		struct hostent *he = NULL;
 
 		/* .local names are not in the DNS. They mean Home Assistant
@@ -339,7 +351,7 @@ static int request(const char *url, uint32_t peer)
 	lwip_ioctl(sock, FIONBIO, &nb);	/* so a dead server cannot block */
 	lwip_connect(sock, (struct sockaddr *)&sa, sizeof(sa));
 	if (wait_sock(sock, 1, 6000) < 0)
-		return no_server(host);
+		return no_server(host, port);
 	nb = 0;
 	lwip_ioctl(sock, FIONBIO, &nb);
 	if (https) {
@@ -375,7 +387,7 @@ static int request(const char *url, uint32_t peer)
 	len = tls ? tls_write(tls, (uint8_t *)rq, n) : lwip_send(sock, rq, n, 0);
 	os_mem_free(rq);
 	if (len != n)
-		return no_server(host);
+		return no_server(host, port);
 
 	npos = nlen = 0;
 	chunked = 0;
@@ -407,12 +419,39 @@ static int request(const char *url, uint32_t peer)
 	return 0;
 }
 
+/* With https Home Assistant names its external address for the sound, and many
+ * routers do not let anybody in the house use that one. */
+static int ask(const char *url, uint32_t peer)
+{
+	static int good;	/* the way that has worked last */
+	static char why[sizeof(last)];
+	int i, rc, way;
+
+	if (!speech || !peer || !strstr(url, "/api/"))
+		return request(url, peer, AS_SAID);
+	for (i = 0; i < WAYS && !cancel; i++) {
+		way = (good + i) % WAYS;
+		rc = request(url, peer, way);
+		if (rc >= 0) {
+			good = way;
+			strcpy(last, "ok");
+			return rc;
+		}
+		hang_up();
+		if (!i || way == AS_SAID)
+			strcpy(why, last);
+	}
+	if (i)
+		strcpy(last, why);
+	return -1;
+}
+
 /* goes on to where the server says, 0 = the body comes */
 static int open_url(const char *url, uint32_t peer)
 {
 	int n, rc;
 
-	for (n = 0; (rc = request(url, peer)) == 1; n++) {
+	for (n = 0; (rc = ask(url, peer)) == 1; n++) {
 		if (n == 4)
 			return fail("zu viele Weiterleitungen");
 		hang_up();
@@ -559,7 +598,7 @@ static void run_job(void)
 	sock = -1;
 	speech = 0;
 	if (what == STREAM_WHERE) {
-		rc = request(url, peer);
+		rc = request(url, peer, AS_SAID);
 		update_moved(rc == 1 ? moved : "");
 		why = rc >= 0 ? NULL : cancel ? "" : last;
 	} else if (open_url(url, peer) < 0) {

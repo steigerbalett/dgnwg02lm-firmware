@@ -37,32 +37,32 @@ Confirmed on the device with 0.8.x: start, Wi-Fi, web interface, sound and the m
 
 ### Tones
 
-| Name in Home Assistant | Sound | without a duration |
-|---|---|---|
-| alarm | alarm, two tones | 60 s |
-| fire | fire, three long tones | 60 s |
-| sweep | siren | 60 s |
-| yelp | fast siren | 60 s |
-| hilo | two-tone horn | 60 s |
-| airraid | air raid siren | 60 s |
-| beep | beep | 60 s |
-| clock | alarm clock | 60 s |
-| doorbell | doorbell | once |
-| knock | knock on the door | once |
-| gong | gong | once |
-| reminder | reminder | once |
-| ok | confirmation | once |
-| error | error | once |
+| Name in Home Assistant | with `siren.turn_on` over MQTT | Sound | without a duration |
+|---|---|---|---|
+| Alarm | `alarm` | alarm, two tones | 60 s |
+| Fire | `fire` | fire, three long tones | 60 s |
+| Siren | `sweep` | rises once per second | 60 s |
+| Fast siren | `yelp` | fast up and down | 60 s |
+| Two-tone horn | `hilo` | two tones, as the German police | 60 s |
+| Air raid siren | `airraid` | slowly up and down | 60 s |
+| Beep | `beep` | short beeps | 60 s |
+| Alarm clock | `clock` | alarm clock | 60 s |
+| Doorbell | `doorbell` | doorbell | once |
+| Knock on the door | `knock` | knock on the door | once |
+| Gong | `gong` | gong | once |
+| Reminder | `reminder` | reminder | once |
+| Confirmation | `ok` | confirmation | once |
+| Error | `error` | error | once |
 
 Your own tones appear under their names in the same list and play once if no duration is given. Without a browser: `POST /tone?name=...` with raw data (22050 Hz, mono, 16 bit, little endian) and the header `X-DGW: 1`.
 
 ## Direct connection with Home Assistant
 
-The firmware speaks the "native API" of ESPHome (port 6053) and announces itself over mDNS as `dgw-<ID>.local` and under its hostname. No ESPHome runs on the gateway. The names of its entities and actions in Home Assistant are German.
+The firmware speaks the "native API" of ESPHome (port 6053) and announces itself over mDNS as `dgw-<ID>.local` and under its hostname. No ESPHome runs on the gateway.
 
-- **Speech output:** `tts.speak` with the media player "Lautsprecher" (speaker). Home Assistant converts the sound to WAV with 22050 Hz, mono, the gateway loads it over HTTP or HTTPS
-- **HTTPS:** TLS 1.2 with ECDHE and AES-GCM or ChaCha20-Poly1305. Every certificate is accepted, also self-signed ones. The sound is encrypted, but the server is not verified
-- **Actions:** `esphome.dgw_<id>_ton_abspielen` (play a tone, with `ton`, `dauer`, `lautstaerke` for tone, duration, volume) and `esphome.dgw_<id>_licht_signal` (light signal)
+- **Speech output:** `tts.speak` with the media player "Speaker". Home Assistant converts the sound to WAV with 22050 Hz, mono, the gateway loads it over HTTP or HTTPS
+- **HTTPS:** TLS 1.2 with ECDHE and AES-GCM or ChaCha20-Poly1305. Every certificate is accepted, also self-signed ones. The sound is encrypted, but the server is not verified. If the address Home Assistant names cannot be reached, the gateway takes the one it connects from
+- **Actions:** `esphome.dgw_<id>_play_sound` (`sound`, `duration`, `volume`) and `esphome.dgw_<id>_light_signal` (`color`, `effect`, `duration`, `brightness`). The names from before 0.9.3, `ton_abspielen` and `licht_signal`, still work
 - **Encryption:** `Noise_NNpsk0_25519_ChaChaPoly_SHA256`. Home Assistant assigns the key by itself when it connects for the first time
 
 ## Flashing in two stages
@@ -92,7 +92,7 @@ make -j4 INITIAL=1
 
 Result: `out/dgw/dgw.bin` and `out/dgw-initial/dgw-initial.bin`. More about it in [mw320/README.en.md](mw320/README.en.md).
 
-The web interface is in `app/web/*.html`. Its texts are German, the English ones are in `app/web/en.json`, also those for the messages of the gateway. `app/web/lang.js` exchanges them in the browser. After changes run `python3 tools/make_page.py`, then `python3 tests/host/test_page.py` shows which translation is missing.
+The web interface is in `app/web/*.html`. Its texts are German, the English ones are in `app/web/en.json`, also those for the messages of the gateway. `app/web/lang.js` exchanges them in the browser. What Home Assistant shows is translated by the gateway itself with the same table (`app/src/english.c`). After changes run `python3 tools/make_page.py`, then `python3 tests/host/test_page.py` shows which translation is missing.
 
 The router firmware for the Zigbee chip is built by `python3 zigbee/bauen.py`, see [zigbee/README.en.md](zigbee/README.en.md).
 

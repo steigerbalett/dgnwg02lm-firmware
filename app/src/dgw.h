@@ -137,7 +137,11 @@ int wake_state(void);
 uint32_t wake_next(void);	/* time of the next alarm, 0 = none */
 const char *wake_set_name(int i);	/* the choices of days, NULL = no more */
 const char *wake_days(void);	/* the one that is set */
-const char *wake_tone(void);	/* its name */
+int wake_tone(void);	/* number as from siren_find() */
+
+/* ---- english.c: the texts of the gateway for Home Assistant ---- */
+const char *english(const char *de, char *o, int ol);	/* gives back o */
+int english_is(const char *s, const char *de);	/* de itself or its English text */
 
 /* ---- sign.c ---- */
 #define SIGN_TRAILER 72		/* bytes behind the firmware */
@@ -205,6 +209,8 @@ extern struct led_state led_state;
 struct led_effect { const char *key, *name; };	/* web, Home Assistant */
 extern const struct led_effect led_effects[];
 int led_effect_find(const char *s);	/* key or name, -1 = unknown */
+void led_effect_set(const char *s);	/* the same for led_state, or the rainbow */
+const char *led_effect_name(void);	/* the one of led_state */
 int led_effect_level(int fx, uint32_t ms);	/* 0..255 */
 void led_rainbow(uint32_t ms, uint8_t rgb[3]);
 #define LED_RAINBOW_NAME "Regenbogen"	/* effect in Home Assistant */
@@ -236,6 +242,7 @@ struct tone { const char *key, *name; };	/* Home Assistant, web page */
 #define TONES 14
 extern const struct tone siren_tones[TONES];
 int siren_find(const char *s);	/* built-in 0.., own TONES + slot, -1 = none */
+const char *siren_name(int no, char *o, int ol);	/* in Home Assistant */
 
 /* ---- sounds.c: own tones in the former music partition ---- */
 #define SND_RATE 22050		/* mono, 16 bit little endian */

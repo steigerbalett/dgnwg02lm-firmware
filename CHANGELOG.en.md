@@ -2,6 +2,13 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.3
+
+- **Home Assistant in English:** Names, sounds, effects, alarm days and states are now English there, directly and over MQTT. The entities keep their IDs and their history, only newly added gateways get English IDs
+- **What you have to change:** Automations that choose a sound or the alarm days with `select.select_option` need the English name, for example `Fire` instead of `Feuer`. The same goes for automations that compare such texts
+- New actions `play_sound` and `light_signal`. The previous ones, `ton_abspielen` and `licht_signal`, still work and understand both languages
+- **Speech output with https:** Home Assistant then first tells the gateway its external address. If that one cannot be reached at home, the gateway now takes the one Home Assistant connects from. The error message names the address
+
 ## 0.9.2
 
 - **Web interface in English:** At the top right you switch between German and English, also in the Wi-Fi setup and in the initial version. When you open it for the first time, the language follows your browser. The names in Home Assistant and the diagnostics stay German
