@@ -266,12 +266,12 @@ async def update(log):
 
     tls_server(8297, "rsa:2048", 1, HA)
     # Firmware des Zigbee-Chips
-    ZB["data"] = router("26.10.0.2", b"erst kaputt")       # der erste Versuch zu schreiben scheitert
+    ZB["data"] = router("26.10.0.3", b"erst kaputt")       # der erste Versuch zu schreiben scheitert
     expect(web("/config", f"upd_zb=https://{IP}:8297/local/zigbee.bin".encode())["ok"], "Adresse der Zigbee-Firmware gespeichert")
     x, e, st, hist = await connect("zigbee_update")
     expect(len(e) == 1 and not e[0].disabled_by_default and e[0].name == "Zigbee firmware", "zweite Update-Entitaet erscheint")
     k = e[0].key
-    ok = await until(lambda: k in st and st[k].latest_version == "26.10.0.2")
+    ok = await until(lambda: k in st and st[k].latest_version == "26.10.0.3")
     expect(ok and st[k].current_version == "26.10.0.1" and not st[k].in_progress, f"neue Version angeboten: {st[k].current_version} -> {st[k].latest_version}")
     ZB.update(cuts=[120000], asked=0)
     hist.clear(), log.clear()
@@ -284,7 +284,7 @@ async def update(log):
     ok = await until(lambda: "ZB abgebrochen" in log)
     expect(ok and status()["upd"][1]["pct"] >= 0 and status()["upd"][0]["pct"] < 0, "Schreiben scheitert: der Chip ist leer, es geht von selbst weiter")
     expect(not web("/factory")["ok"] and not web("/update/install")["ok"], "  waehrenddessen nichts anderes")
-    ok = await until(lambda: "26.10.0.2" == st[k].current_version and not st[k].in_progress)
+    ok = await until(lambda: "26.10.0.3" == st[k].current_version and not st[k].in_progress)
     n = 0
     for b in ZB["data"]:
         n = (n * 31 + b) & 0xFFFFFFFF
@@ -292,7 +292,7 @@ async def update(log):
     expect(ok and f"ZB fertig, Summe {n}" in log and ZB["asked"] == 1 and "Neustart" not in log and max(p) >= 70, f"zweiter Versuch gelingt, ohne neu zu laden, Fortschritt bis {max(p):.0f} %, das Gateway laeuft weiter: {status()['upd'][1]['msg']}")
     expect(st[k].title == "Zigbee firmware" and st[k].release_summary == "JN5169 written and checked (155000 bytes). The router is running", f"  in Home Assistant: {st[k].release_summary}")
     d = {e.object_id: e.key for e in (await x.list_entities_services())[0]}
-    expect(await until(lambda: st[d["zigbee_firmware"]].state == "26.10.0.2 (up to date)" and st[d["zigbee_netz"]].state is True), "  der Sensor zeigt die neue Version")
+    expect(await until(lambda: st[d["zigbee_firmware"]].state == "26.10.0.3 (up to date)" and st[d["zigbee_netz"]].state is True), "  der Sensor zeigt die neue Version")
     ZB["data"] = image("9.9.9")
     x.update_command(k, E.UpdateCommand.CHECK)
     expect(await until(lambda: "keine Router-Firmware" in status()["upd"][1]["msg"]) and not status()["upd"][1]["new"], "Gateway-Firmware an dieser Adresse: " + status()["upd"][1]["msg"])
@@ -405,11 +405,11 @@ async def github():
         return await until(lambda: text in status()["upd"][1]["msg"] and status()["upd"][1]["pct"] < 0)
 
     expect(await zigbee("/update/check?what=", "github.com antwortet mit 404") and not status()["upd"][1]["new"], "Release ohne Zigbee-Firmware: " + status()["upd"][1]["msg"])
-    zb = router("26.10.0.2")
+    zb = router("26.10.0.3")
     gh.router = sign(zb)
     gh.asked.clear()
-    expect(await zigbee("/update/check?what=", "Version 26.10.0.2 gefunden") and status()["upd"][1]["new"] and gh.asked[0] == "github.com/test/repo/releases/latest/download/LumiRouter-DGNWG02LM.bin" and len(gh.asked) == 3, "Zigbee-Firmware gefunden")
-    expect(await until(lambda: st[z].latest_version == "26.10.0.2") and st[z].current_version == "26.10.0.1", "  Home Assistant zeigt sie")
+    expect(await zigbee("/update/check?what=", "Version 26.10.0.3 gefunden") and status()["upd"][1]["new"] and gh.asked[0] == "github.com/test/repo/releases/latest/download/LumiRouter-DGNWG02LM.bin" and len(gh.asked) == 3, "Zigbee-Firmware gefunden")
+    expect(await until(lambda: st[z].latest_version == "26.10.0.3") and st[z].current_version == "26.10.0.1", "  Home Assistant zeigt sie")
     log.clear()
     bad = {"ohne Unterschrift": (zb, "nicht unterschrieben"), "mit einem fremden Schluessel": (sign(zb, ec.generate_private_key(ec.SECP256R1())), "Unterschrift"), "ein Byte anders": (gh.router[:9999] + b"\0" + gh.router[10000:], "Unterschrift"),
            "eine alte mit gueltiger Unterschrift": (sign(router("26.9.0.0")), "nicht neuer"), "die Firmware des Gateways": (sign(image(NEXT)[100000:200000]), "keine Router-Firmware")}
@@ -421,7 +421,7 @@ async def github():
     for b in zb:
         n = (n * 31 + b) & 0xFFFFFFFF
     expect(await zigbee("/update/install?eeprom=1&what=", "geschrieben") and f"ZB fertig, Summe {n}" in log and f"ZB Anfang {len(zb)}, Netz geloescht" in log and "Neustart" not in log, "  installiert, ohne die Unterschrift dahinter: " + status()["upd"][1]["msg"])
-    expect(await until(lambda: st[z].current_version == "26.10.0.2" and not st[z].in_progress) and not status()["upd"][1]["new"], "  danach ist nichts Neues mehr da")
+    expect(await until(lambda: st[z].current_version == "26.10.0.3" and not st[z].in_progress) and not status()["upd"][1]["new"], "  danach ist nichts Neues mehr da")
     good = sign(image(NEXT))
     bad = {"ohne Unterschrift": (image(NEXT), "Unterschrift falsch"), "mit einem fremden Schluessel": (sign(image(NEXT), ec.generate_private_key(ec.SECP256R1())), "Unterschrift falsch"),
            "ein Byte anders": (good[:9999] + bytes([good[9999] ^ 1]) + good[10000:], "Unterschrift falsch"), "eine alte Firmware mit gueltiger Unterschrift": (sign(image("0.8.9")), "nicht neuer"),
@@ -607,7 +607,7 @@ async def main():
     D = [st[by[k].key] for k in ("wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart")]
     expect(D[0].state == -61 and D[1].state > 0 and D[2].state == 0 and D[3].state == "power turned on", f"Diagnose-Werte: {[x.state for x in D]}")
     Z = [st[by[k].key] for k in ("zigbee_firmware", "zigbee_netz", "zigbee_kanal")]
-    expect(Z[0].state == "26.10.0.1, newer is 26.10.0.2" and isinstance(Z[1], E.BinarySensorState) and Z[1].state is True and by["zigbee_netz"].device_class == "connectivity" and Z[2].state == 15 and not Z[2].missing_state, f"Zigbee: {[x.state for x in Z]}")
+    expect(Z[0].state == "26.10.0.1, newer is 26.10.0.3" and isinstance(Z[1], E.BinarySensorState) and Z[1].state is True and by["zigbee_netz"].device_class == "connectivity" and Z[2].state == 15 and not Z[2].missing_state, f"Zigbee: {[x.state for x in Z]}")
     await c.execute_service(sig, {"color": "red", "effect": "", "duration": 10, "brightness": 100})
     await c.execute_service(old_sig, {"farbe": "grün", "effekt": "SOS", "dauer": 3, "helligkeit": 40})
     await c.execute_service(sig, {"color": "", "effect": "", "duration": 0, "brightness": 0})
@@ -667,9 +667,9 @@ async def main():
         s, seen, dt = await play(path)
         a, b = loud(s)
         d = s[a:b]
-        expect(abs(freq(d) - 1000) < 3 and abs(len(d) / 44100 - 2) < 0.05 and max(map(abs, s)) <= 3700 and max(map(abs, s)) > 3500 and 2 in seen and 4 not in seen and seen[-1] == 1 and tts() == "ok",
+        expect(abs(freq(d) - 1000) < 3 and abs(len(d) / 44100 - 2) < 0.05 and 5750 < max(map(abs, s)) <= 5900 and 2 in seen and 4 not in seen and seen[-1] == 1 and tts() == "ok",
                f"{path}: {len(d) / 44100:.2f} s, {freq(d):.0f} Hz, Spitze {max(map(abs, s))}, Zustaende {seen}, fertig nach {dt:.1f} s")
-        jumps = sum(abs(y - x) > 700 for x, y in zip(d, d[1:]))
+        jumps = sum(abs(y - x) > 1000 for x, y in zip(d, d[1:]))
         expect(jumps == 0, "  ohne Luecken und Spruenge")
     s, seen, dt = await play("/kurz")
     expect(abs(len(range(*loud(s))) / 44100 - 0.2) < 0.02, "sehr kurze Ansage wird gespielt")
@@ -704,7 +704,7 @@ async def main():
         s, seen, dt = await play(f"https://{IP}:{8300 + no}/strom")
         a, b = loud(s)
         d = s[a:b]
-        expect(tts() == "ok" and abs(freq(d) - 1000) < 3 and abs(len(d) / 44100 - 2) < 0.05 and sum(abs(y - x) > 700 for x, y in zip(d, d[1:])) == 0, f"https, {alg}, {ciphers.split(':')[0] if ciphers != HA else 'wie Home Assistant'}: {tts()}, {len(d) / 44100:.2f} s, {freq(d):.0f} Hz")
+        expect(tts() == "ok" and abs(freq(d) - 1000) < 3 and abs(len(d) / 44100 - 2) < 0.05 and sum(abs(y - x) > 1000 for x, y in zip(d, d[1:])) == 0, f"https, {alg}, {ciphers.split(':')[0] if ciphers != HA else 'wie Home Assistant'}: {tts()}, {len(d) / 44100:.2f} s, {freq(d):.0f} Hz")
         if no == 0:
             s, seen, dt = await play(f"https://homeassistant.local:{8300 + no}/laenge")
             expect(tts() == "ok" and max(map(abs, s)) > 3000, "https mit Name .local")
@@ -728,7 +728,7 @@ async def main():
     await asyncio.sleep(1)
     s = spk(a)
     v2 = max(map(abs, s[-10000:]))
-    expect(max(map(abs, s)) > 3500 and 1100 < v2 < 1300 and abs(st[M].volume - 0.2) < 0.001, f"Lautstaerke aendert sich beim Abspielen ({v2})")
+    expect(max(map(abs, s)) > 5750 and 1900 < v2 < 2000 and abs(st[M].volume - 0.2) < 0.001, f"Lautstaerke aendert sich beim Abspielen ({v2})")
     c.media_player_command(M, volume=0.0)
     await asyncio.sleep(0.4)
     expect(max(map(abs, spk(size() - 4000))) == 0 and st[M].volume == 0, "Lautstaerke 0")

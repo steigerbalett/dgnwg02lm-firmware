@@ -52,6 +52,8 @@ Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Mes
 | Reminder | `reminder` | Erinnerung | einmal |
 | Confirmation | `ok` | Bestätigung | einmal |
 
+Der Lautsprecher ist klein: Ansagen, Musik, Aufnahmen und eigene Töne werden dafür angepasst, der Bass unter 300 Hz fällt weg und leise Stellen werden lauter (`app/src/speaker.c`).
+
 Eigene Töne erscheinen unter ihrem Namen in derselben Liste und spielen ohne Dauer einmal. Ohne Browser: `POST /tone?name=...` mit Rohdaten (22050 Hz, mono, 16 Bit, Little Endian) und dem Header `X-DGW: 1`.
 
 ## Direkte Verbindung mit Home Assistant

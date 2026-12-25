@@ -7,7 +7,7 @@ static int fails;
 static void is(const char *de, const char *en) { char b[200]; EXPECT(english(de, b, sizeof(b)) == b && !strcmp(b, en), "%s = %s", de, b); }
 int main(void) {
 	is("Feuer", "Fire"); is("T\303\274rklopfen", "Knock on the door"); is("Montag bis Freitag", "Monday to Friday"); is("Strom eingeschaltet", "power turned on");
-	is("Gong", "Gong"); is("", ""); is("0.9.4", "0.9.4"); is("26.10.0.2 (aktuell)", "26.10.0.2 (up to date)"); is("26.10.0.1, neuer ist 26.10.0.2", "26.10.0.1, newer is 26.10.0.2"); is("Version 0.9.4 gefunden", "Version 0.9.4 found");
+	is("Gong", "Gong"); is("", ""); is("0.9.5", "0.9.5"); is("26.10.0.2 (aktuell)", "26.10.0.2 (up to date)"); is("26.10.0.1, neuer ist 26.10.0.2", "26.10.0.1, newer is 26.10.0.2"); is("Version 0.9.4 gefunden", "Version 0.9.4 found");
 	is("Schreiben bei 0x000200 fehlgeschlagen", "writing at 0x000200 failed"); is("Schreiben am Ende fehlgeschlagen", "writing at the end failed");
 	/* Werte, die selbst Texte sind */
 	is("JN5169 geschrieben und geprueft (155000 Bytes). Der Router laeuft", "JN5169 written and checked (155000 bytes). The router is running");

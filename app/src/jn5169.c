@@ -340,7 +340,8 @@ static int bl_refused(void)
  * LumiRouter takes the serial commands of jntool at 115200 baud:
  * 0x01, escaped (type[2], length[2], checksum), 0x03; it answers in text.
  * An unknown command is answered too, that shows that the router runs. */
-#define APP_NET   0x09	/* since zigbee/0003.patch, "Network: joined 15" */
+#define APP_NET   0x09	/* since zigbee/0003.patch, "Network: joined 15",
+			 * since zigbee/0005.patch also ", +10 dBm" */
 #define APP_VER   0x0A	/* since zigbee/0004.patch, "Version: 26.10.0.2" */
 #define APP_PING  0x10
 #define APP_ERASE 0x12
@@ -393,6 +394,7 @@ static int app_cmd(uint8_t cmd, const char *expect)
 static char version[16];		/* "" = not known */
 static char version_text[40] = "nicht erkannt";
 static volatile int joined = -1, joined_ch, silent;
+static volatile int power, power_known;	/* dBm */
 static volatile unsigned changes;
 static volatile int empty;	/* erased, and no complete firmware since then */
 
@@ -440,6 +442,12 @@ int jn_joined(int *channel)
 {
 	*channel = joined_ch;
 	return joined;
+}
+
+int jn_power(int *dbm)
+{
+	*dbm = power;
+	return power_known;
 }
 
 /* goes up with every change of these */
@@ -499,7 +507,7 @@ const char *jn_net(int *channel)
 {
 	const char *ret = "none";
 	char rx[40], *p;
-	int try;
+	int try, known = 0;
 
 	*channel = 0;
 	if (take(rx, sizeof(rx)) < 0)
@@ -511,6 +519,11 @@ const char *jn_net(int *channel)
 		if (p && !strncmp(p + 9, "joined ", 7)) {
 			*channel = atoi(p + 16);
 			ret = "joined";
+			p = strchr(p, ',');
+			if (p && strstr(p, "dBm")) {
+				power = atoi(p + 1);
+				known = 1;
+			}
 		} else if (p && !strncmp(p + 9, "search", 6)) {
 			ret = "search";
 		} else if (p && !strncmp(p + 9, "rejoin", 6)) {
@@ -519,6 +532,7 @@ const char *jn_net(int *channel)
 			ret = "old";
 		}
 	}
+	power_known = known;
 	if (strcmp(ret, "none")) {
 		silent = 0;
 		find_version(strcmp(ret, "old") != 0);

@@ -13,7 +13,8 @@ gcc $CF -o "$T/dgw_test_web" test_web.c $S/util.c $S/name.c $S/english.c
 gcc $CF -o "$T/dgw_test_mini" test_mini.c $S/util.c $S/name.c
 gcc $CF -o "$T/dgw_test_name" test_name.c
 gcc $CF -o "$T/dgw_test_jn" test_jn.c stubs_jn.c $S/jn5169.c $S/util.c
-gcc -O1 -g -no-pie -Wno-pointer-to-int-cast -Iinc -I$S -o "$T/dgw_test_audio" test_audio.c $S/english.c -lm
+gcc -O1 -g -no-pie -Wno-pointer-to-int-cast -Iinc -I$S -o "$T/dgw_test_audio" test_audio.c $S/speaker.c $S/english.c -lm
+gcc $CF -o "$T/dgw_test_speaker" test_speaker.c $S/speaker.c -lm
 gcc $CF -o "$T/dgw_test_led" test_led.c $S/english.c
 gcc $CF -o "$T/dgw_test_english" test_english.c $S/english.c
 gcc $CF -o "$T/dgw_test_snd" test_snd.c $S/util.c
@@ -38,6 +39,7 @@ fi
 "$T/dgw_test_name" | grep -v "^\[dgw\]"
 "$T/dgw_test_jn" "$2"
 "$T/dgw_test_audio"
+"$T/dgw_test_speaker"
 "$T/dgw_test_snd"
 "$T/dgw_test_led"
 "$T/dgw_test_rescue"

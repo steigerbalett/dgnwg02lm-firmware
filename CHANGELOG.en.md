@@ -2,6 +2,12 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.5
+
+- **Better sound on the small speaker:** Announcements, music, your own tones and recordings lose the bass below 300 Hz, which the speaker cannot play and which only causes distortion. Quiet parts are raised up to twice the level, a limiter keeps loud parts below the previous limit. Speech gets louder and clearer, and S sounds are kept
+- **Tones revised:** The two-tone horn now has overtones instead of a low hum, the knock on the door and the alarm clock are louder, fire and beep start softly. If the alarm clock is too loud for you now, lower "Alarm volume"
+- **Router firmware 26.10.0.3 for the Zigbee chip:** It transmits with +10 dBm as before, the chip cannot do more. What is new is that it sets the value again after every join and reports it. The web interface shows it next to the channel. Do not tick "Erase the Zigbee network (EEPROM)" when you update, then the router stays paired
+
 ## 0.9.4
 
 - **Snooze and stop the alarm clock from Home Assistant:** There are two new buttons for it, "Snooze alarm" and "Stop alarm", directly and over MQTT. It snoozes for the time under "Snooze", with 0 for 9 minutes. "Stop alarm" also works while only the light has started, then the alarm does not ring this time. The days to come stay as they are

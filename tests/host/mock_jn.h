@@ -1,7 +1,7 @@
 /* nachgebauter JN5169-Bootloader, benutzt von test_jn.c und sim.c */
 static mdev_t udev; static int baud, pins[2] = { 1, 1 }, in_bl, resets;
 static uint8_t jf[0x80000], ee_erased; static uint8_t jrx[1024]; static int rx_h, rx_t;
-static uint8_t fr[300]; static int fr_n; int bad_write_at = -1, drop_reply_type = -1, writes, flip_reads, lost_reads, read_status, lost_id, locked, router = 1, app_erased, jn_reads, net_state = -1, uart_opens, ver_asked; const char *ver_text;
+static uint8_t fr[300]; static int fr_n; int bad_write_at = -1, drop_reply_type = -1, writes, flip_reads, lost_reads, read_status, lost_id, locked, router = 1, app_erased, jn_reads, net_state = -1, uart_opens, ver_asked; const char *ver_text, *net_text;
 static void reply(uint8_t type, uint8_t st, const uint8_t *d, int n) {
 	uint8_t len = n + 3, chk = len ^ type ^ st; int i;
 	jrx[rx_t++] = len; jrx[rx_t++] = type; jrx[rx_t++] = st;
@@ -29,7 +29,7 @@ static void frame(void) {
 static void text(const char *s) { while (*s) jrx[rx_t++] = *s++; }
 /* laufende Router-Firmware: serielle Befehle wie in app_serial_commands.c */
 static void app_byte(uint8_t c) { static uint8_t h[8]; static int n = -1, esc; if (c == 1) { n = 0; esc = 0; return; } if (n < 0) return;
-	if (c == 3) { if (n == 5 && !(h[0] | h[2] | h[3]) && h[1] == h[4]) { if (h[1] == 0x12) { text("Erase PDM......."); app_erased++; net_state = net_state < 0 ? -1 : 0; } else if (h[1] == 9 && net_state >= 0) { static const char *const t[] = { "Network: searching", "Network: joined 15", "Network: rejoining" }; text(t[net_state]); } else if (h[1] == 10 && ver_text) { ver_asked++; text(ver_text); } else { ver_asked += h[1] == 10; text("Unknown command."); } } n = -1; return; }
+	if (c == 3) { if (n == 5 && !(h[0] | h[2] | h[3]) && h[1] == h[4]) { if (h[1] == 0x12) { text("Erase PDM......."); app_erased++; net_state = net_state < 0 ? -1 : 0; } else if (h[1] == 9 && net_state >= 0) { static const char *const t[] = { "Network: searching", "Network: joined 15", "Network: rejoining" }; text(net_state == 1 && net_text ? net_text : t[net_state]); } else if (h[1] == 10 && ver_text) { ver_asked++; text(ver_text); } else { ver_asked += h[1] == 10; text("Unknown command."); } } n = -1; return; }
 	if (c == 2) { esc = 1; return; } if (esc) { c ^= 0x10; esc = 0; } if (n < 6) h[n++] = c; else n = -1; }
 int uart_drv_init(int id, int m) { return 0; }
 mdev_t *uart_drv_open(int id, uint32_t b) { baud = b; uart_opens++; return &udev; }

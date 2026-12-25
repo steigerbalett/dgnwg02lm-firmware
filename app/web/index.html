@@ -353,7 +353,7 @@ $('pair').onclick=async()=>{if(!await ask(T('Kopplung starten?'),T('Der Zigbee-C
 let ok=0;zrun++;lock(1);$('pairst').textContent=T('Lösche altes Netz ...');try{$('pairst').textContent=await post('/jn5169/pair',null,40000)+'.';ok=1}catch(e){$('pairst').textContent=T('Fehler: {}',why(e))}lock(0);if(ok)zwait()};
 $('jreset').onclick=async()=>{if(await act('/jn5169/reset'))zwait()};
 // ---- is the Zigbee chip in a network? It tells only when asked
-function zshow(){const t=!zn?'–':T({joined:'mit dem Zigbee-Netz verbunden, Kanal {}',search:'sucht ein offenes Zigbee-Netz',rejoin:'sucht sein Zigbee-Netz wieder',old:'Router läuft, meldet sein Netz aber nicht',none:'Router-Firmware antwortet nicht',busy:'beschäftigt'}[zn.net],zn.ch);put('s_jn',t,zn&&zn.net=='joined'?'good':'');put('znet',t,zn&&zn.net=='joined'?'good':'');
+function zshow(){const t=!zn?'–':T({joined:'mit dem Zigbee-Netz verbunden, Kanal {}',search:'sucht ein offenes Zigbee-Netz',rejoin:'sucht sein Zigbee-Netz wieder',old:'Router läuft, meldet sein Netz aber nicht',none:'Router-Firmware antwortet nicht',busy:'beschäftigt'}[zn.net],zn.ch)+(zn&&'dbm'in zn?', '+T('Sendeleistung {} dBm',(zn.dbm>0?'+':'')+zn.dbm):'');put('s_jn',t,zn&&zn.net=='joined'?'good':'');put('znet',t,zn&&zn.net=='joined'?'good':'');
 const v=zn?zn.ver:'–';for(const i of['s_jv','zver'])put(i,T(v),/aktuell/.test(v)?'good':'')}
 async function zask(){if(busy)return'';const r=await req('/jn5169/net',{},5000);if(r.ok)zn=r.json();zshow();return zn?zn.net:''}
 async function zwait(){const s=$('pairst'),t0=Date.now(),n=++zrun;let miss=0;zn=null;

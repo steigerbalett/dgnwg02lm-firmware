@@ -244,6 +244,10 @@ extern const struct tone siren_tones[TONES];
 int siren_find(const char *s);	/* built-in 0.., own TONES + slot, -1 = none */
 const char *siren_name(int no, char *o, int ol);	/* in Home Assistant */
 
+/* ---- speaker.c: mono sound of 22050 Hz, n = a multiple of 64 ---- */
+void speaker_reset(void);
+void speaker_shape(int16_t *in, int n);
+
 /* ---- sounds.c: own tones in the former music partition ---- */
 #define SND_RATE 22050		/* mono, 16 bit little endian */
 #define SND_SLOTS 8
@@ -334,10 +338,11 @@ const char *jn_net(int *channel);
 const char *jn_version(void);		/* "" = not known */
 const char *jn_version_text(void);	/* for people */
 int jn_joined(int *channel);
+int jn_power(int *dbm);		/* transmit power, 0 = not known */
 int jn_empty(void);
 unsigned jn_changes(void);
 void jn_poll(void);
-#define JN_NEWEST "26.10.0.2"	/* the newest one, see zigbee/ */
+#define JN_NEWEST "26.10.0.3"	/* the newest one, see zigbee/ */
 #define ZB_FILE "LumiRouter-DGNWG02LM.bin"	/* its name in the releases */
 extern volatile int jn_busy;
 

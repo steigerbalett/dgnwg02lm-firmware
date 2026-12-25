@@ -311,6 +311,7 @@
   "Der Zigbee-Chip vergisst sein bisheriges Netz und sucht ein neues.": "The Zigbee chip forgets its present network and looks for a new one.",
   "Lösche altes Netz ...": "Erasing the old network ...",
   "mit dem Zigbee-Netz verbunden, Kanal {}": "connected to the Zigbee network, channel {}",
+  "Sendeleistung {} dBm": "transmit power {} dBm",
   "sucht ein offenes Zigbee-Netz": "looking for an open Zigbee network",
   "sucht sein Zigbee-Netz wieder": "looking for its Zigbee network again",
   "Router läuft, meldet sein Netz aber nicht": "the router runs but does not report its network",

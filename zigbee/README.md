@@ -2,7 +2,7 @@
 
 **Deutsch** | [English](README.en.md)
 
-Der Zigbee-Chip bekommt den [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) von Igor Listopad (Apache-2.0). Die vier Patches ergänzen das Xiaomi Gateway 2 (DGNWG02LM), serielle Befehle und die Abfragen, ob der Router in einem Netz ist und welche Version er hat. Sie gehören zum Stand `b2d4e98`.
+Der Zigbee-Chip bekommt den [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) von Igor Listopad (Apache-2.0). Die fünf Patches ergänzen das Xiaomi Gateway 2 (DGNWG02LM), serielle Befehle und die Abfragen, ob der Router in einem Netz ist, mit welcher Leistung er sendet und welche Version er hat. Sie gehören zum Stand `b2d4e98`.
 
 Fertig liegt sie als `LumiRouter-DGNWG02LM.bin` in jedem [Release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases). Wie sie auf den Chip kommt, steht in der [Anleitung](../docs/Anleitung.md#9-zigbee-chip).
 
@@ -26,11 +26,15 @@ make install
 make BOARD=DGNWG02LM
 ```
 
-`--keep-cr` ist wichtig, weil ein Teil der Dateien Windows-Zeilenenden hat. Das Ergebnis ist `build/LumiRouter-DGNWG02LM.bin`. Ohne `BUILD_DATE=20261222` steht das Datum von heute darin, die Prüfsumme ist dann eine andere.
+`--keep-cr` ist wichtig, weil ein Teil der Dateien Windows-Zeilenenden hat. Das Ergebnis ist `build/LumiRouter-DGNWG02LM.bin`. Ohne `BUILD_DATE=20261225` steht das Datum von heute darin, die Prüfsumme ist dann eine andere.
 
 ## Fassung
 
-Das ergibt Version 26.10.0.2. Die Abfragen des Netzes und der Version (dritter und vierter Patch) sind am Gerät noch nicht getestet. Die beiden anderen Patches laufen. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
+Das ergibt Version 26.10.0.3. Die Abfragen des Netzes, der Version und der Sendeleistung (dritter bis fünfter Patch) sind am Gerät noch nicht getestet. Die beiden anderen Patches laufen. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
+
+## Sendeleistung
+
+Der Router sendet mit +10 dBm (10 mW), das ist laut Datenblatt der Höchstwert des JN5169. Er setzt den Wert beim Start und nach jedem Beitritt zum Netz, falls der Funkteil dazwischen auf seine Vorgabe zurückfällt. Mehr Reichweite bringen ein Platz weiter weg von WLAN-Geräten und Metall oder ein weiterer Router.
 
 ## Weitergeben
 

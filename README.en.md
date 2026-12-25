@@ -54,6 +54,8 @@ Confirmed on the device with 0.8.x: start, Wi-Fi, web interface, sound and the m
 | Reminder | `reminder` | reminder | once |
 | Confirmation | `ok` | confirmation | once |
 
+The speaker is small: announcements, music, recordings and your own tones are adapted to it, the bass below 300 Hz is removed and quiet parts get louder (`app/src/speaker.c`).
+
 Your own tones appear under their names in the same list and play once if no duration is given. Without a browser: `POST /tone?name=...` with raw data (22050 Hz, mono, 16 bit, little endian) and the header `X-DGW: 1`.
 
 ## Direct connection with Home Assistant

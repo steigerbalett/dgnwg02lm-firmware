@@ -2,6 +2,12 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.5
+
+- **Besserer Klang auf dem kleinen Lautsprecher:** Ansagen, Musik, eigene Töne und Aufnahmen verlieren den Bass unter 300 Hz, den der Lautsprecher nicht wiedergeben kann und der nur verzerrt. Leises wird bis zu doppelt so laut ausgesteuert, ein Begrenzer hält laute Stellen unter der bisherigen Grenze. Sprache klingt dadurch lauter und klarer, S-Laute bleiben erhalten
+- **Töne überarbeitet:** Das Martinshorn hat jetzt Obertöne statt eines tiefen Brummens, Türklopfen und Wecker sind lauter, Feuer und Piepton setzen weich ein. Wem der Wecker nun zu laut ist, der stellt "Alarm volume" niedriger
+- **Router-Firmware 26.10.0.3 für den Zigbee-Chip:** Sie sendet wie bisher mit +10 dBm, mehr kann der Chip nicht. Neu ist, dass sie den Wert nach jedem Beitritt zum Netz noch einmal setzt und meldet. Die Weboberfläche zeigt ihn neben dem Kanal. Beim Aktualisieren den Haken bei "Zigbee-Netz löschen (EEPROM)" weglassen, dann bleibt der Router angelernt
+
 ## 0.9.4
 
 - **Wecker aus Home Assistant schlummern und beenden:** Dafür gibt es zwei neue Knöpfe, "Snooze alarm" und "Stop alarm", direkt und über MQTT. Geschlummert wird so lange, wie unter "Snooze" steht, bei 0 sind es 9 Minuten. "Stop alarm" geht auch, solange nur das Licht läuft, dann klingelt der Wecker diesmal nicht. Die nächsten Tage bleiben, wie sie sind

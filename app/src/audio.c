@@ -102,10 +102,10 @@ static const struct record *record(int no)
 }
 
 /* Knock, knock: a wooden door has a few low tones that die away at different speeds.
- * The lowest one is below what the small speaker does well, so it stays short and
- * below half level, and the ones above it carry the sound. Level in 1/1000 */
+ * The small speaker hardly plays the lowest one, so the ones above it carry the
+ * sound. Level in 1/1000 */
 static const struct { uint16_t hz, ms, level; } door[] = {
-	{ 290, 150, 430 }, { 440, 110, 370 }, { 690, 60, 250 }, { 1150, 25, 120 } };
+	{ 290, 120, 200 }, { 440, 170, 350 }, { 690, 130, 350 }, { 1150, 60, 200 } };
 #define KNOCK_LEN (FS * 13 / 10)
 #define KNOCK_2ND (FS * 23 / 100)
 #define KNUCKLE (FS * 6 / 1000)		/* noise of the hit itself */
@@ -153,6 +153,14 @@ static int sine(uint32_t phase)
 	int a = sine_step(phase >> 24), b = sine_step((phase >> 24) + 1);
 
 	return a + (b - a) * (int)(phase >> 12 & 0xfff) / 4096;
+}
+
+/* Horn: the ear hears the low tone from its overtones, which the small speaker
+ * plays much better than the tone itself. The sum stays just below 32767 */
+static int horn(uint32_t phase)
+{
+	return (sine(phase) * 35 + sine(phase * 2) * 70 -
+		sine(phase * 3) * 30 + sine(phase * 4) * 10) / 84;
 }
 
 /* The audio PLL can run from two sources:
@@ -379,11 +387,14 @@ static struct {
 	int note;		/* melody: index and samples played of it */
 	uint32_t pos;
 	uint32_t own_pos;	/* own tone, recording: next sample */
-	int16_t last;
+	int16_t last[3];	/* samples before the block, fill_half() */
+	int level;		/* pattern: 0..RAMP */
 	int value, step;	/* recording: decoder */
 	int16_t near[4];	/* and its last samples */
 	uint32_t noise;
 } gen;
+
+#define RAMP 220	/* 5 ms: tones of a pattern start and end without a click */
 
 /* frequency in Hz (0 = silence) of a pattern at sample n */
 static int pattern_freq(int no, uint32_t n)
@@ -406,6 +417,25 @@ static int pattern_freq(int no, uint32_t n)
 	default:		/* two-tone 960/770 Hz, 0.4 s each */
 		return ms % 800 < 400 ? 960 : 770;
 	}
+}
+
+/* sample n of a pattern */
+static int pattern_sample(uint32_t n)
+{
+	int f = pattern_freq(tone_no, n), s;
+	static int hz;
+
+	if (f) {
+		hz = f;
+		gen.level += gen.level < RAMP;
+	} else if (gen.level) {		/* the last tone fades out */
+		gen.level--;
+	}
+	if (!gen.level)
+		return 0;
+	gen.phase += (uint32_t)hz * 97392;	/* 2^32 / FS */
+	s = tone_no == T_HILO ? horn(gen.phase) : sine(gen.phase);
+	return s * gen.level / RAMP;
 }
 
 #define NOTE_LEN(m) ((uint32_t)(m) * 441 / 10)
@@ -452,6 +482,11 @@ static int melody_sample(const struct note *m)
 			gen.note = 0;
 	}
 	env = fade(len - gen.pos, len);
+	if (tone_no == T_CLOCK) {	/* short beeps, full for the first half */
+		env = (len - gen.pos) * 65536 / len;
+		if (env > 32768)
+			env = 32768;
+	}
 	if (gen.pos < 200)	/* no click at the start */
 		env = env * (int)gen.pos / 200;
 	gen.pos++;
@@ -553,19 +588,24 @@ static void read_record(int16_t *in)
 	}
 }
 
-/* plays samples of half the rate: every other one is interpolated */
-static void fill_half(uint32_t *out, const int16_t *in, int amp)
+/* plays samples of half the rate, made to fit the speaker. Every other one is
+ * calculated from the four around it, that keeps the high tones of speech */
+static void fill_half(uint32_t *out, int16_t *in, int amp)
 {
+	int16_t *a = gen.last;
 	int i, s;
 
+	speaker_shape(in, FRAMES / 2);
 	for (i = 0; i < FRAMES / 2; i++) {
-		s = (gen.last + in[i]) / 2 * amp / 32767;
+		s = a[1] * amp / 32767;
 		*out++ = (uint32_t)s << 16;
 		*out++ = (uint32_t)s << 16;
-		s = in[i] * amp / 32767;
+		s = clip((9 * (a[1] + a[2]) - a[0] - in[i]) / 16) * amp / 32767;
 		*out++ = (uint32_t)s << 16;
 		*out++ = (uint32_t)s << 16;
-		gen.last = in[i];
+		a[0] = a[1];
+		a[1] = a[2];
+		a[2] = in[i];
 	}
 }
 
@@ -573,7 +613,7 @@ static void fill_half(uint32_t *out, const int16_t *in, int amp)
 static void fill(uint32_t *out, uint32_t n, int amp)
 {
 	static int16_t in[FRAMES / 2];
-	int i, f, s;
+	int i, s;
 
 	if (tone_no >= TONES || record(tone_no)) {
 		if (tone_no >= TONES)
@@ -589,12 +629,7 @@ static void fill(uint32_t *out, uint32_t n, int amp)
 		} else if (tone_no == T_KNOCK) {
 			s = knock_sample(n % KNOCK_LEN);
 		} else {
-			f = pattern_freq(tone_no, n);
-			s = 0;
-			if (f) {
-				gen.phase += (uint32_t)f * 97392;
-				s = sine(gen.phase);
-			}
+			s = pattern_sample(n);
 		}
 		s = s * amp / 32767;
 		*out++ = (uint32_t)s << 16;
@@ -641,6 +676,7 @@ static int play(void)
 	if (prepare() < 0 || (!dma && dma_open() < 0))
 		return -1;
 	memset(&gen, 0, sizeof(gen));
+	speaker_reset();
 	t0 = os_ticks_to_msec(os_ticks_get());
 	for (n = 0; (net || n < total) && !stop_req; n += FRAMES) {
 		played = n;

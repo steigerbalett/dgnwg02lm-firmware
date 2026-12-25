@@ -723,11 +723,14 @@ static void h_tones(int fd)
 
 static void h_net(int fd)
 {
-	int ch, n;
+	int ch, n, dbm;
 	const char *net = jn_net(&ch);
 
-	n = snprintf(js, sizeof(js), "{\"net\":\"%s\",\"ch\":%d,\"ver\":\"%s\"}",
+	n = snprintf(js, sizeof(js), "{\"net\":\"%s\",\"ch\":%d,\"ver\":\"%s\"",
 		     net, ch, jn_version_text());
+	if (jn_power(&dbm))
+		n += snprintf(js + n, sizeof(js) - n, ",\"dbm\":%d", dbm);
+	n += snprintf(js + n, sizeof(js) - n, "}");
 	send_resp(fd, 200, "application/json", js, n);
 }
 

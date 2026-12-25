@@ -10,7 +10,7 @@ The code of the firmware is in `../app`. Here is everything that connects it wit
 | FreeRTOS | FreeRTOS-Kernel V10.4.3-LTS-Patch-3, the FPU is used |
 | Network | lwIP 2.2.1 |
 | Firmware of the Wi-Fi chip | 14.88.36.p135, is packed inside the `.bin` and exactly fits the driver next to it |
-| Size | 566 KB, initial version 397 KB, there is room for 1024 KB each |
+| Size | 567 KB, initial version 397 KB, there is room for 1024 KB each |
 
 ## When a new firmware does not run
 
