@@ -2,6 +2,12 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.6
+
+- **Transmit power of the Zigbee chip can be set:** from -32 to +10 dBm, in the web interface under **Zigbee > Transmit power** and in Home Assistant with "Zigbee transmit power", directly and over MQTT. It starts with +10 dBm as before, the maximum of the chip. The gateway remembers the value and gives it to the router again after every restart, after flashing and after pairing
+- **Router firmware 26.10.0.4 for the Zigbee chip:** Without it the transmit power cannot be set. Do not tick "Erase the Zigbee network (EEPROM)" when you update, then the router stays paired
+- **A name of its own for the gateway:** You give it one under **Settings > Name**, for example "Gateway hall". It stands at the top of the web interface and in the browser tab, and Home Assistant takes it over for the device. The entities keep their IDs
+
 ## 0.9.5
 
 - **Better sound on the small speaker:** Announcements, music, your own tones and recordings lose the bass below 300 Hz, which the speaker cannot play and which only causes distortion. Quiet parts are raised up to twice the level, a limiter keeps loud parts below the previous limit. Speech gets louder and clearer, and S sounds are kept

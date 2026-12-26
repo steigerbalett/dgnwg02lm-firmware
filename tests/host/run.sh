@@ -11,7 +11,7 @@ T=${TMPDIR:-/tmp}
 gcc $CF -o "$T/dgw_test_ota" test_ota.c stubs.c $S/ota.c $S/layout.c $S/sounds.c $S/util.c
 gcc $CF -o "$T/dgw_test_web" test_web.c $S/util.c $S/name.c $S/english.c
 gcc $CF -o "$T/dgw_test_mini" test_mini.c $S/util.c $S/name.c
-gcc $CF -o "$T/dgw_test_name" test_name.c
+gcc $CF -o "$T/dgw_test_name" test_name.c $S/util.c
 gcc $CF -o "$T/dgw_test_jn" test_jn.c stubs_jn.c $S/jn5169.c $S/util.c
 gcc -O1 -g -no-pie -Wno-pointer-to-int-cast -Iinc -I$S -o "$T/dgw_test_audio" test_audio.c $S/speaker.c $S/english.c -lm
 gcc $CF -o "$T/dgw_test_speaker" test_speaker.c $S/speaker.c -lm

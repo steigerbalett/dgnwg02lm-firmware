@@ -85,37 +85,6 @@ int snd_read(int slot, uint32_t pos, int16_t *out, int n)
 			      SND_DATA + pos * 2) == WM_SUCCESS ? 0 : -1;
 }
 
-/* the name goes into JSON texts: valid UTF-8 without control characters,
- * quotation marks and backslashes */
-static int name_ok(const char *s)
-{
-	int more = 0;
-
-	if (!*s || *s == ' ')
-		return 0;
-	for (; *s; s++) {
-		unsigned char c = *s;
-
-		if (more) {
-			if ((c & 0xc0) != 0x80)
-				return 0;
-			more--;
-		} else if (c < 0x20 || c == 0x7f || c == '"' || c == '\\') {
-			return 0;
-		} else if (c >= 0x80) {
-			if (c >= 0xc2 && c <= 0xdf)
-				more = 1;
-			else if ((c & 0xf0) == 0xe0)
-				more = 2;
-			else if (c >= 0xf0 && c <= 0xf4)
-				more = 3;
-			else
-				return 0;
-		}
-	}
-	return more == 0;
-}
-
 /* a tone that is playing reads from the flash */
 void snd_quiet(void)
 {
@@ -149,7 +118,7 @@ int snd_begin(uint32_t total, const char *name, char *msg, int msglen)
 		snprintf(msg, msglen, "Name zu lang");
 		return -1;
 	}
-	if (!name_ok(name)) {
+	if (!text_ok(name)) {
 		snprintf(msg, msglen, "Name fehlt oder enthaelt ungueltige "
 			 "Zeichen");
 		return -1;

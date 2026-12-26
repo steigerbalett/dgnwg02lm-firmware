@@ -117,9 +117,12 @@ You find these entities there:
 | Button | short, double and long press |
 | Restart | restarts the gateway |
 | Firmware, Zigbee firmware | updates for the gateway and the Zigbee chip |
+| Zigbee transmit power | [transmit power](#transmit-power) of the Zigbee chip |
 | Alarm ... | the [alarm clock](#alarm-clock) |
 
 Disabled at first are Wi-Fi signal, Uptime, Wi-Fi interruptions, Last restart (the reason for it), Zigbee firmware, Zigbee network and Zigbee channel. You can enable them there one by one.
+
+If you have several gateways, give each of them a name of its own under **Settings > Name**, for example "Gateway hall". It stands at the top of the web interface, and Home Assistant takes it over for the device, over MQTT too. The entities keep their IDs. If you give the name before you add the gateway, the IDs contain it, for example `light.gateway_hall_light`. If you have renamed the device in Home Assistant yourself, your name still applies there. The gateway does not learn about it, so enter it there once yourself.
 
 ```yaml
 # announcement
@@ -268,10 +271,18 @@ Do this in the web interface and not with the update in Home Assistant, which la
 1. Open **Zigbee > Flash the Zigbee chip** and press "Chip info". If the answer begins with `JN5169, chip ID`, the chip can be reached.
 2. **Tick "Erase the Zigbee network (EEPROM)".** Data of the old firmware is still in there. The tick belongs only to the very first flashing.
 3. Choose the router firmware in one of these two ways:
-   - **From GitHub:** Press "Look now" under **System > Look for updates**. Then the button "Install version 26.10.0.3", or a newer one, is under **Zigbee > Flash the Zigbee chip**. The gateway loads the file by itself and checks its signature.
+   - **From GitHub:** Press "Look now" under **System > Look for updates**. Then the button "Install version 26.10.0.4", or a newer one, is under **Zigbee > Flash the Zigbee chip**. The gateway loads the file by itself and checks its signature.
    - **As a file:** Download `LumiRouter-DGNWG02LM.bin` from the [latest release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases/latest), "Choose file", then "Flash".
 4. Wait 1 to 3 minutes and do not disconnect the power meanwhile. At the end the page says that the router is running, and "Installed" shows the new version.
-5. Permit joining in Zigbee2MQTT or ZHA, then press "Start pairing" under **Pair the router** in the web interface. When it says "connected to the Zigbee network" and a channel, the router is ready. From version 26.10.0.3 on, the transmit power is shown as well. +10 dBm is the most the chip can do.
+5. Permit joining in Zigbee2MQTT or ZHA, then press "Start pairing" under **Pair the router** in the web interface. When it says "connected to the Zigbee network" and a channel, the router is ready.
+
+### Transmit power
+
+The Zigbee chip transmits with +10 dBm (10 mW), it cannot do more. Under **Zigbee > Transmit power**, or in Home Assistant with "Zigbee transmit power", you set less, down to -32 dBm. 3 dB less halve the power, with 0 dBm a tenth is left. The router stays in its network meanwhile.
+
+This makes sense when all Zigbee devices are near or the chip disturbs your Wi-Fi. If it was too little, devices are hard to reach, or the router loses its network. Then raise the value again. This is possible at any time, because the setting goes over Wi-Fi and not over Zigbee.
+
+The gateway remembers the value and gives it to the router again after every restart, after flashing and after pairing. Until then it transmits with +10 dBm for one minute at most. For this the Zigbee chip needs the router firmware from version 26.10.0.4 on.
 
 ### Updating it later
 
@@ -339,5 +350,6 @@ The flash has two places for the firmware, bank A and bank B.
 | Zigbee state "does not report its network" | The router firmware is older than 26.10.0.1, [install the newest one](#updating-it-later) |
 | Zigbee firmware "newer is ..." | [Install the newest one](#updating-it-later), without "Erase the Zigbee network". This is not urgent as long as the router is running |
 | Zigbee firmware "not recognised" | There is another or a very old firmware on the chip, or none. If "Chip info" shows the chip, [install the router firmware](#9-zigbee-chip) |
+| "Zigbee transmit power" is unknown | The router firmware is older than 26.10.0.4, [install the newest one](#updating-it-later) |
 | The router finds no network | Is joining still permitted in Zigbee2MQTT or ZHA? It ends there after a few minutes. The router tries again every 10 seconds |
 | The ST-Link does not find the chip | Hold the reset wire against GND for a moment and start the script again right away, see [section 5](#5-flashing-the-initial-version). GND on both devices? SWDIO and SWCLK swapped? 3.3 V measured at pin 2? |

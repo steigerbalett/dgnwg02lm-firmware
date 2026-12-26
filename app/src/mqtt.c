@@ -80,10 +80,10 @@ static void dev_block(char *out, int len)
 {
 	snprintf(out, len,
 		 "\"avty_t\":\"dgw/%s/status\",\"dev\":{\"ids\":[\"dgw_%s\"],"
-		 "\"name\":\"Xiaomi Gateway 2\",\"mf\":\"" DGW_MAKER "\","
+		 "\"name\":\"%s\",\"mf\":\"" DGW_MAKER "\","
 		 "\"mdl\":\"DGNWG02LM\",\"sw\":\"" DGW_VERSION "\","
 		 "\"cu\":\"http://%s/\"}",
-		 dev_id, dev_id, dev_ip);
+		 dev_id, dev_id, dev_name(), dev_ip);
 }
 
 #define NAME 48			/* longest English name or state */
@@ -190,21 +190,23 @@ static unsigned zigbee;		/* what is sent of it */
 
 static void publish_diag(void)
 {
-	char r[8] = "null", c[8] = "null", why[NAME], zb[NAME];
-	int v = wlan_rssi(), ch, net = jn_joined(&ch);
+	char r[8] = "null", c[8] = "null", p[8] = "null", why[NAME], zb[NAME];
+	int v = wlan_rssi(), ch, net = jn_joined(&ch), dbm;
 
 	if (v)
 		snprintf(r, sizeof(r), "%d", v);
 	if (net > 0)
 		snprintf(c, sizeof(c), "%d", ch);
+	if (jn_power(&dbm) && jn_power_can())
+		snprintf(p, sizeof(p), "%d", dbm);
 	PUB_LOCK();
 	zigbee = jn_changes();
 	pub_fmt(T("dgw/%s/diag", dev_id), 0, "{\"rssi\":%s,\"uptime\":%lu,"
 		"\"losses\":%u,\"reason\":\"%s\",\"zigbee\":\"%s\","
-		"\"channel\":%s,\"net\":%s}", r,
+		"\"channel\":%s,\"power\":%s,\"net\":%s}", r,
 		(unsigned long)uptime_s(), wlan_losses(),
 		english(start_reason(), why, sizeof(why)),
-		english(jn_version_text(), zb, sizeof(zb)), c,
+		english(jn_version_text(), zb, sizeof(zb)), c, p,
 		net < 0 ? "null" : net ? "\"ON\"" : "\"OFF\"");
 	PUB_UNLOCK();
 }
@@ -236,7 +238,7 @@ static void publish_update_entity(const char *dev)
 
 void mqtt_tones_changed(void)
 {
-	static char dev[300];
+	static char dev[330];
 
 	if (!connected)
 		return;
@@ -250,7 +252,7 @@ void mqtt_tones_changed(void)
 
 static void publish_discovery(void)
 {
-	static char dev[300];
+	static char dev[330];
 	char b[NAME];
 	int i, n = 0;
 
@@ -302,8 +304,23 @@ static void publish_discovery(void)
 		"\"en\":false,\"ent_cat\":\"diagnostic\","
 		"\"dev_cla\":\"connectivity\",\"stat_t\":\"dgw/%s/diag\","
 		"\"val_tpl\":\"{{value_json.net}}\",%s}", dev_id, dev_id, dev);
+	pub_fmt(T("homeassistant/number/dgw_%s/zigbee_power/config", dev_id), 1,
+		"{\"name\":\"Zigbee transmit power\","
+		"\"uniq_id\":\"dgw_%s_zigbee_power\",\"ic\":\"mdi:antenna\","
+		"\"ent_cat\":\"config\",\"min\":%d,\"max\":%d,"
+		"\"unit_of_meas\":\"dBm\",\"cmd_t\":\"dgw/%s/zigbee/power\","
+		"\"stat_t\":\"dgw/%s/diag\","
+		"\"val_tpl\":\"{{value_json.power}}\",%s}", dev_id, JN_DBM_MIN,
+		JN_DBM_MAX, dev_id, dev_id, dev);
 	publish_update_entity(dev);
 	PUB_UNLOCK();
+}
+
+/* the name of the device is in the description of every entity */
+void mqtt_name_changed(void)
+{
+	if (connected)
+		publish_discovery();
 }
 
 void mqtt_publish_state(void)
@@ -374,7 +391,7 @@ void mqtt_forget(void)
 		"sensor", "rssi", "sensor", "uptime", "sensor", "losses",
 		"sensor", "reason", "sensor", "zigbee", "sensor", "channel",
 		"binary_sensor", "zigbee", "update", "firmware",
-		"update", "zigbee" };
+		"update", "zigbee", "number", "zigbee_power" };
 	int i;
 
 	if (!connected)
@@ -518,6 +535,12 @@ static void on_message(char *t, char *msg)
 		int v = atoi(msg);
 		if (v >= 0 && v <= 100)
 			cfg_set_volume(v);
+	} else if (!strcmp(t, "zigbee/power")) {
+		int v = atoi(msg), at = strspn(msg, "+-");
+		if (msg[at] >= '0' && msg[at] <= '9' && v >= JN_DBM_MIN &&
+		    v <= JN_DBM_MAX)
+			jn_power_set(v);
+		return;
 	} else if (!strncmp(t, "wake/", 5)) {
 		wake_set(t + 5, msg);
 	} else if (!strcmp(t, "cmd")) {
@@ -602,12 +625,13 @@ static int do_connect(void)
 		goto fail;
 	}
 	{
-		static char t1[40], t2[40], t3[40], t4[40], t5[40], t6[40];
-		MQTTString f[7] = { MQTTString_initializer, MQTTString_initializer,
+		static char t1[40], t2[40], t3[40], t4[40], t5[40], t6[40], t7[40];
+		MQTTString f[8] = { MQTTString_initializer, MQTTString_initializer,
+				    MQTTString_initializer,
 				    MQTTString_initializer, MQTTString_initializer,
 				    MQTTString_initializer, MQTTString_initializer,
 				    MQTTString_initializer };
-		int q[7] = { 0 };
+		int q[8] = { 0 };
 		snprintf(t1, sizeof(t1), "dgw/%s/light/set", dev_id);
 		snprintf(t2, sizeof(t2), "dgw/%s/siren/set", dev_id);
 		snprintf(t3, sizeof(t3), "dgw/%s/cmd", dev_id);
@@ -621,8 +645,10 @@ static int do_connect(void)
 		f[5].cstring = t5;
 		snprintf(t6, sizeof(t6), "dgw/%s/wake/+", dev_id);
 		f[6].cstring = t6;
+		snprintf(t7, sizeof(t7), "dgw/%s/zigbee/power", dev_id);
+		f[7].cstring = t7;
 		len = MQTTSerialize_subscribe(txbuf, sizeof(txbuf), 0, pkt_id++,
-					      7, f, q);
+					      8, f, q);
 		if (len <= 0 || sock_write(txbuf, len) < 0)
 			goto fail;
 	}

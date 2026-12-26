@@ -149,6 +149,37 @@ int form_get(const char *body, const char *key, char *out, int outlen)
 	return 0;
 }
 
+/* for a name that goes into JSON texts: valid UTF-8 without control characters,
+ * quotation marks and backslashes */
+int text_ok(const char *s)
+{
+	int more = 0;
+
+	if (!*s || *s == ' ')
+		return 0;
+	for (; *s; s++) {
+		unsigned char c = *s;
+
+		if (more) {
+			if ((c & 0xc0) != 0x80)
+				return 0;
+			more--;
+		} else if (c < 0x20 || c == 0x7f || c == '"' || c == '\\') {
+			return 0;
+		} else if (c >= 0x80) {
+			if (c >= 0xc2 && c <= 0xdf)
+				more = 1;
+			else if ((c & 0xf0) == 0xe0)
+				more = 2;
+			else if (c >= 0xf0 && c <= 0xf4)
+				more = 3;
+			else
+				return 0;
+		}
+	}
+	return more == 0;
+}
+
 /* Is the version a newer than b? "0.10.1" is newer than "0.9.0", and "0.9.0"
  * than "0.9.0-test5". */
 int ver_newer(const char *a, const char *b)

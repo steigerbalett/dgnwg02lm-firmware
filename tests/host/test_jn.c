@@ -5,6 +5,7 @@
 #include "mdev_uart.h"
 #include "mock_jn.h"
 void led_status(int m) {}
+struct dgw_cfg cfg = { .zb_dbm = 10 }; static int stored; void cfg_set_zb_dbm(int v) { cfg.zb_dbm = v; stored++; }
 static unsigned long now; static unsigned long free_at; unsigned long host_ms(void) { return now; } void os_thread_sleep(unsigned long t) { now += t ? t : 1; if (free_at && now >= free_at) { free_at = 0; jn_busy = 0; } }
 int fails; 
 #define EXPECT(c, ...) do { if (!(c)) { fails++; printf("FAIL: "); } else printf("ok:   "); printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -79,6 +80,18 @@ int main(int argc, char **argv) {
 	  locked = 0; EXPECT(!jn_empty(), "Chip hat eine Firmware"); bad_write_at = 50; writes = 0; rc = flash(img, n, 0, msg); bad_write_at = -1; EXPECT(rc && jn_empty() && !reboot_hold && !jn_busy && !baud, "Flashen gescheitert: der Chip ist leer"); rc = jn_flash_begin(n, 0, msg, sizeof msg); EXPECT(!rc && reboot_hold && jn_busy && jn_empty(), "neuer Versuch: solange kein Neustart"); jn_flash_abort(); EXPECT(!reboot_hold && !jn_busy && !baud && jn_empty(), "  abgebrochen"); rc = flash(img, n, 0, msg); EXPECT(!rc && !jn_empty(), "  der naechste gelingt");
 	  rc = flash(bad, 64, 0, msg); EXPECT(rc && !jn_empty(), "falsche Datei: der Chip behaelt seine Firmware"); locked = 1;
 	  ver_text = NULL; net_state = -1; }
+	/* Sendeleistung einstellen: der Router vergisst sie bei jedem Start, das Gateway sagt sie ihm wieder */
+	{ int ch, d = 0, i, n0; unsigned c0; FORGET; ver_text = "Version: " JN_NEWEST; net_state = 1; jn_dbm = 10; jn_net(&ch); EXPECT(jn_power_can() && jn_power(&d) && d == 10 && !power_sent, "Router sendet mit %d dBm wie eingestellt: nichts zu tun", d);
+	  c0 = jn_changes(); cfg.zb_dbm = -5; jn_net(&ch); EXPECT(jn_dbm == -5 && jn_power(&d) && d == -5 && power_sent == 1 && jn_changes() != c0 && ch == 15, "eingestellt auf %d dBm, Home Assistant erfaehrt es", d);
+	  c0 = jn_changes(); for (i = 0; i < 5; i++) jn_net(&ch); EXPECT(power_sent == 1 && jn_changes() == c0, "  danach Ruhe");
+	  now += 1000; jn_poll(); now += 1000; n0 = uart_opens; jn_poll(); EXPECT(uart_opens == n0, "  naechste Frage erst in einer Minute"); jn_power_set(3); jn_poll(); EXPECT(stored == 1 && cfg.zb_dbm == 3 && jn_dbm == 3 && jn_power(&d) && d == 3, "neuer Wert: gespeichert und sofort gesendet"); n0 = uart_opens; now += 1000; jn_poll(); EXPECT(uart_opens == n0, "  und nur einmal");
+	  jn_power_set(-20); jn_busy = 1; jn_poll(); jn_busy = 0; EXPECT(jn_dbm == 3, "Chip gerade belegt"); jn_poll(); EXPECT(jn_dbm == -20, "  danach gleich nachgeholt");
+	  for (i = 0; i < 3; i++) { net_state = i; jn_restart(msg, sizeof msg); EXPECT(jn_dbm == 10, "Neustart des Routers"); jn_net(&ch); EXPECT(jn_dbm == -20 && jn_power(&d) && d == -20, "  bekommt seinen Wert wieder, Netz %d", i); }
+	  net_state = 1; n0 = 0; for (i = JN_DBM_MIN; i <= JN_DBM_MAX; i++) { cfg.zb_dbm = i; jn_net(&ch); n0 += jn_dbm == i && jn_power(&d) && d == i; } EXPECT(n0 == 43, "alle Werte von -32 bis +10 kommen an (%d)", n0);
+	  cfg.zb_dbm = 0; jn_net(&ch); net_state = 2; jn_net(&ch); EXPECT(jn_power(&d) && d == 0, "Netz verloren: Leistung weiter bekannt"); flash(img, n, 0, msg); EXPECT(!jn_power(&d) && !jn_power_can(), "nach dem Flashen unbekannt"); net_state = 1; jn_net(&ch); EXPECT(jn_dbm == 0 && jn_power(&d) && d == 0, "  und gleich wieder eingestellt");
+	  router = 0; jn_net(&ch); EXPECT(jn_power(&d), "einmal keine Antwort: Wert gilt noch"); jn_net(&ch); jn_net(&ch); EXPECT(!jn_power(&d), "  dreimal: nicht mehr"); router = 1;
+	  FORGET; ver_text = "Version: 26.10.0.3"; jn_dbm = 10; n0 = power_sent; jn_net(&ch); EXPECT(jn_power(&d) && d == 10 && !jn_power_can() && power_sent == n0, "Router 26.10.0.3 meldet sie, laesst sie sich aber nicht einstellen");
+	  jn_dbm = 99; cfg.zb_dbm = 10; ver_text = NULL; net_state = -1; }
 	locked = 0;
 	lost_id = 2; rc = jn_info(msg, sizeof msg); EXPECT(rc == 0 && !in_bl, "Chip antwortet erst beim dritten Start: %s", msg);
 	lost_id = 9; rc = jn_info(msg, sizeof msg); lost_id = 0; EXPECT(rc < 0 && strstr(msg, "keine Antwort") && !in_bl && !jn_busy, "Chip stumm: %s", msg);

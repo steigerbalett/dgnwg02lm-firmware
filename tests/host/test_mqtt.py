@@ -17,8 +17,9 @@ for t, p in lines[:cut]:
     if t.endswith("/config") and not p:
         continue
     sent[t] = json.loads(p) if p[:1] == "{" else p
+new = {t: sent.pop(t) for t in list(sent) if "/dgw_neu/" in t}
 conf = {t: c for t, c in sent.items() if t.endswith("/config")}
-expect(len(conf) == 25 and all(c["dev"]["ids"] == ["dgw_a1b2c3"] for c in conf.values()), f"{len(conf)} Entitaeten, alle Nachrichten lesbar")
+expect(len(conf) == 26 and all(c["dev"]["ids"] == ["dgw_a1b2c3"] for c in conf.values()), f"{len(conf)} Entitaeten, alle Nachrichten lesbar")
 expect(len({c["uniq_id"] for c in conf.values()}) == len(conf), "keine Kennung doppelt")
 off = {c["name"] for t, c in conf.items() if c.get("en") is False}
 expect(all(("en" in c) == (c.get("ent_cat") == "diagnostic") for c in conf.values()), "deaktiviert sind genau die Diagnose-Sensoren")
@@ -30,6 +31,12 @@ expect(z["en"] is False and z["ent_cat"] == "diagnostic" and z["stat_t"] == "dgw
 n = conf["homeassistant/binary_sensor/dgw_a1b2c3/zigbee/config"]
 expect(n["dev_cla"] == "connectivity" and n["val_tpl"] == "{{value_json.net}}" and d["net"] == "ON" and d["channel"] == 15, "Zigbee-Netz: verbunden, Kanal 15")
 expect(sent["dgw/leer/diag"]["net"] == "OFF" and sent["dgw/leer/diag"]["channel"] is None and sent["dgw/still/diag"]["net"] is None, "  nicht verbunden, unbekannt")
+p = conf["homeassistant/number/dgw_a1b2c3/zigbee_power/config"]
+expect(p["name"] == "Zigbee transmit power" and (p["min"], p["max"], p["unit_of_meas"], p["ent_cat"], p["cmd_t"], p["val_tpl"]) == (-32, 10, "dBm", "config", "dgw/a1b2c3/zigbee/power", "{{value_json.power}}") and d["power"] == -9
+       and sent["dgw/leer/diag"]["power"] is None, "Sendeleistung des Zigbee-Chips, unbekannt solange er sie nicht einstellen kann")
+expect(sent["leistung"] == "-12 10 -32 99 99 99 99", f"  Befehle: {sent['leistung']}")
+expect(all(c["dev"]["name"] == "Xiaomi Gateway 2" for c in conf.values()) and len(new) == 24 and all(c["dev"]["name"] == "Gateway Küche" for c in new.values()), "eigener Name: alle Entitaeten werden neu angemeldet")
+expect(int(sent["block"]) < 325, f"  Beschreibung des Geraets mit dem laengsten Namen: {sent['block']} Zeichen")
 g, z = conf["homeassistant/update/dgw_a1b2c3/firmware/config"], conf["homeassistant/update/dgw_a1b2c3/zigbee/config"]
 expect((g["stat_t"], g["pl_inst"], z["stat_t"], z["pl_inst"]) == ("dgw/a1b2c3/update", "update", "dgw/a1b2c3/update_zigbee", "update_zigbee"), "zwei Updates")
 u = sent[z["stat_t"]]

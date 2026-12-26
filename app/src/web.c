@@ -454,6 +454,9 @@ static void h_status(int fd)
 	n += jstr(js + n, sizeof(js) - n, cfg.ntp);
 	n += snprintf(js + n, sizeof(js) - n, ",\"tz\":");
 	n += jstr(js + n, sizeof(js) - n, cfg.tz);
+	n += snprintf(js + n, sizeof(js) - n, ",\"zb_dbm\":%d,\"dev_name\":",
+		      cfg.zb_dbm);
+	n += jstr(js + n, sizeof(js) - n, cfg.dev_name);
 	n += snprintf(js + n, sizeof(js) - n, ",\"hostname\":\"%s\"},"
 		      "\"host\":\"%s\",\"host_def\":\"%s\"", cfg.hostname,
 		      host_name(), host_default());
@@ -549,18 +552,21 @@ static void h_config(struct req *r)
 		{ "wk_days", &cfg.wk_days, 0, 0x7f },
 		{ "wk_vol", &cfg.wk_vol, 0, 100 },
 		{ "wk_light", &cfg.wk_light, 0, WAKE_LIGHT },
-		{ "wk_snooze", &cfg.wk_snooze, 0, WAKE_SNOOZE } };
+		{ "wk_snooze", &cfg.wk_snooze, 0, WAKE_SNOOZE },
+		{ "zb_dbm", &cfg.zb_dbm, JN_DBM_MIN, JN_DBM_MAX } };
 	static const struct { const char *key, *name; int max; } text[] = {
 		{ "mqtt_host", "Der MQTT-Server", CFG_STR },
 		{ "mqtt_user", "Der MQTT-Benutzer", CFG_STR },
 		{ "mqtt_pass", "Das MQTT-Passwort", CFG_STR },
 		{ "web_pass", "Das Web-Passwort", CFG_STR },
 		{ "ntp", "Der Zeitserver", CFG_STR },
+		{ "dev_name", "Der Name", CFG_NAME },
 		{ "upd_url", "Die Adresse der Datei", CFG_URL },
 		{ "upd_zb", "Die Adresse der Zigbee-Datei", CFG_URL } };
 	const struct { const char *key; char *to; } link[UPD_N] = {
 		{ "upd_url", cfg.upd_url }, { "upd_zb", cfg.upd_zb } };
 	int restart = 0, n, relist = 0, had[UPD_N], git = cfg.upd_git;
+	int renamed = 0, dbm = cfg.zb_dbm;
 	unsigned i;
 
 	if (read_small_body(r) < 0) {
@@ -591,6 +597,13 @@ static void h_config(struct req *r)
 			 "Zeichen haben, nur Buchstaben ohne Umlaute, Ziffern "
 			 "und Bindestriche, am Anfang und Ende keinen "
 			 "Bindestrich");
+		return;
+	}
+	if (!form_get((char *)body, "dev_name", v, sizeof(v)) && v[0] &&
+	    !text_ok(v)) {
+		send_msg(r->fd, 400, 0, "Der Name darf nicht mit einem "
+			 "Leerzeichen anfangen und keine geraden "
+			 "Anf\303\274hrungszeichen und Backslashs enthalten");
 		return;
 	}
 	if (!form_get((char *)body, "tz", v, sizeof(v)) && clock_zone(v) < 0) {
@@ -673,9 +686,18 @@ static void h_config(struct req *r)
 		}
 		relist |= had[i] != (update_url(i)[0] != 0);
 	}
+	if (!form_get((char *)body, "dev_name", v, CFG_NAME) &&
+	    strcmp(v, cfg.dev_name)) {
+		strcpy(cfg.dev_name, v);
+		renamed = 1;
+	}
 	if (relist)
 		ha_tones_changed();	/* the entity comes or goes */
 	cfg_save();
+	if (renamed)
+		ha_name_changed();
+	if (dbm != cfg.zb_dbm)
+		jn_power_set(cfg.zb_dbm);
 	if (!form_get((char *)body, "wk_time", v, sizeof(v)))
 		wake_changed();
 	if (restart) {
@@ -728,8 +750,9 @@ static void h_net(int fd)
 
 	n = snprintf(js, sizeof(js), "{\"net\":\"%s\",\"ch\":%d,\"ver\":\"%s\"",
 		     net, ch, jn_version_text());
-	if (jn_power(&dbm))
-		n += snprintf(js + n, sizeof(js) - n, ",\"dbm\":%d", dbm);
+	if (jn_power(&dbm) && strcmp(net, "none") && strcmp(net, "busy"))
+		n += snprintf(js + n, sizeof(js) - n, ",\"dbm\":%d,\"can\":%d",
+			      dbm, jn_power_can());
 	n += snprintf(js + n, sizeof(js) - n, "}");
 	send_resp(fd, 200, "application/json", js, n);
 }

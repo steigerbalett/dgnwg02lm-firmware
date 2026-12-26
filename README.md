@@ -23,9 +23,9 @@ Der LED-Ring wird zur Lampe, der Lautsprecher zur Sirene und spricht Ansagen, de
 - **Taster ohne Home Assistant:** beendet Alarmtöne und den Wecker, schaltet auf Wunsch das Licht
 - **Home Assistant:** direkt über das Protokoll von ESPHome (verschlüsselt) oder über MQTT mit Discovery
 - **Weboberfläche:** auf Deutsch und Englisch, mit Licht, Ton, Wecker, Zigbee, Einstellungen, Updates, Passwortschutz, Sicherung der Einstellungen und Werkseinstellungen
-- **WLAN:** Einrichtungs-WLAN mit Captive Portal, öffnet sich auch, wenn das eigene WLAN länger fehlt. Hostname einstellbar
+- **WLAN:** Einrichtungs-WLAN mit Captive Portal, öffnet sich auch, wenn das eigene WLAN länger fehlt. Hostname und Name des Geräts einstellbar
 - **Updates:** Das Gateway findet neue Releases auf GitHub selbst, für sich und für den Zigbee-Chip, und installiert sie auf Wunsch, mit geprüfter Signatur. Außerdem im Browser oder von einer eigenen Adresse. Zwei Bänke, Prüfung vor dem Umschalten, automatischer Rückfall auf die vorige Firmware
-- **Zigbee:** Der JN5169 lässt sich über die Weboberfläche flashen und anlernen. Seine Router-Firmware liegt fertig in jedem Release
+- **Zigbee:** Der JN5169 lässt sich über die Weboberfläche flashen und anlernen. Seine Router-Firmware liegt fertig in jedem Release, die Sendeleistung ist einstellbar
 - **Optional, zuerst aus:** Nachtmodus nach Helligkeit, Warnung bei Ausfall von WLAN oder Home Assistant
 - **Initial-Version:** nur WLAN-Einrichtung und Update, für das erste Flashen per SWD
 
@@ -66,7 +66,7 @@ Die Firmware spricht die "native API" von ESPHome (Port 6053) und meldet sich pe
 1. **Initial-Version** (`dgw-initial-<Version>.bin`): einmal per SWD, dafür muss das Gateway geöffnet werden. Sie richtet das WLAN ein und nimmt Updates an, mehr nicht.
 2. **Firmware** (`dgw-<Version>.bin`): im Browser, das Gehäuse bleibt zu. Alle weiteren Updates laufen auch so.
 
-Die Initial-Version lässt sich ebenfalls im Browser einspielen. Nötig ist das nur für den Umstieg von einer sehr alten Fassung, siehe unten.
+Die Initial-Version lässt sich ebenfalls im Browser einspielen. Nötig ist das nur für den Umstieg von einer sehr alten Fassung.
 
 Beide Dateien enthalten auch die Firmware des WLAN-Chips. Neue Fassungen davon kommen also mit einem normalen Update. Der Zigbee-Chip hat eine eigene Firmware, die [Router-Firmware](docs/Anleitung.md#9-zigbee-chip) (`LumiRouter-DGNWG02LM.bin`). Das Gateway schreibt sie auf den Chip, das Gehäuse bleibt zu.
 
@@ -151,7 +151,7 @@ python3 tests/test_docs.py
 
 Das Vergrößern macht `app/src/layout.c` vor dem Einspielen. Ein eigener Ton auf dem ersten Platz zieht dabei auf einen freien um.
 
-Einstellungen liegen im psm unter dem Modul `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, upd_url, upd_zb, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz, ntp, wk_on, wk_time, wk_days, wk_tone, wk_vol, wk_light, wk_snooze, wk_from). Die WLAN-Daten stehen im Modul `network`.
+Einstellungen liegen im psm unter dem Modul `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, upd_url, upd_zb, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz, ntp, wk_on, wk_time, wk_days, wk_tone, wk_vol, wk_light, wk_snooze, wk_from, zb_dbm, dev_name). Die WLAN-Daten stehen im Modul `network`.
 
 ## Lizenz und Quelle
 

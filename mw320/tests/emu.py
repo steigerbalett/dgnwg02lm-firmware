@@ -365,8 +365,9 @@ class Zigbee:
     """Der JN5169: Programmiermodus mit 38400 Baud, Router-Firmware mit 115200. Das Auslesen ist gesperrt."""
     def __init__(self, world):
         self.w, self.line, self.pins = world, None, [1, 1]
-        self.flash, self.net, self.written = bytearray(b"\xff" * 0x80000), b"joined 15, +10 dBm", False
-        self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.3"
+        self.flash, self.net, self.written = bytearray(b"\xff" * 0x80000), b"joined 15", False
+        self.power = 10
+        self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.4"
         self.bad = self.next = 0        # ab dieser Adresse scheitert das Schreiben, next = nach dem naechsten Loeschen
 
     def pin(self, no, level):
@@ -375,7 +376,8 @@ class Zigbee:
             self.w.log("zigbee", "Programmiermodus" if self.boot else "Neustart")
             if not self.boot and self.written:      # ein leerer Chip antwortet nicht
                 m = re.search(rb"Version: ([0-9.]+)", self.flash)
-                self.version = m[1] if m else b"" if self.flash[0] == 255 else b"26.10.0.3"
+                self.version = m[1] if m else b"" if self.flash[0] == 255 else b"26.10.0.4"
+            self.power = 10
             self.up = self.w.now() + 0.5
         self.pins[no] = level
 
@@ -390,8 +392,13 @@ class Zigbee:
         elif b == 3:
             f, self.buf = self.buf[self.buf.rfind(b"\1") + 1:-1], b""
             f = re.sub(rb"\x02(.)", lambda m: bytes((m[1][0] ^ 16,)), f, flags=re.S)
-            if self.w.now() > self.up and len(f) == 5 and self.version:
-                self.line.answer(b"Erase PDM......." if f[1] == 0x12 else b"Network: " + self.net if f[1] == 9 else b"Version: " + self.version if f[1] == 10 else b"Unknown command.", 0.003)
+            dbm = lambda: b"%+03d dBm" % self.power
+            if self.w.now() > self.up and len(f) == 6 and f[1] == 0x0B and f[3] == 1 and f[1] ^ f[3] ^ f[4] ^ f[5] == 0:
+                self.power = min(10, int.from_bytes(f[5:], "little", signed=True))
+                self.w.log("zigbee", f"Sendeleistung {self.power}")
+                self.line.answer(b"Power: " + dbm(), 0.003)
+            elif self.w.now() > self.up and len(f) == 5 and self.version:
+                self.line.answer(b"Erase PDM......." if f[1] == 0x12 else b"Network: " + self.net + b", " + dbm() if f[1] == 9 else b"Version: " + self.version if f[1] == 10 else b"Unknown command.", 0.003)
 
     def frame(self, kind, d, f):
         x = 0

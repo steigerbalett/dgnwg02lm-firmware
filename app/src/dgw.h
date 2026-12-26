@@ -50,6 +50,8 @@ void part_to_flash_desc(struct partition_entry *p, flash_desc_t *f);
 #define CFG_STR 64
 #define CFG_URL 128
 #define CFG_HOST 33		/* 32 characters */
+#define CFG_NAME 41
+#define DGW_PRODUCT "Xiaomi Gateway 2"
 struct dgw_cfg {
 	char mqtt_host[CFG_STR];
 	int mqtt_port;
@@ -74,6 +76,7 @@ struct dgw_cfg {
 	int warn_sec;		/* length of the sound, 0 = light only */
 	char warn_tone[24];
 	char hostname[CFG_HOST];	/* "" = with the MAC address */
+	char dev_name[CFG_NAME];	/* "" = DGW_PRODUCT */
 	int upd_git;		/* looks for updates on GitHub */
 	char upd_url[CFG_URL];	/* or there, for example in HA */
 	char upd_zb[CFG_URL];	/* the same for the Zigbee chip */
@@ -90,6 +93,7 @@ struct dgw_cfg {
 	int wk_light;		/* so many minutes earlier the light starts */
 	int wk_snooze;		/* minutes, 0 = the button ends it */
 	uint32_t wk_from;	/* alarms before this time are over */
+	int zb_dbm;		/* transmit power of the Zigbee chip */
 };
 extern struct dgw_cfg cfg;
 void cfg_load(void);
@@ -98,6 +102,7 @@ void cfg_factory(void);		/* everything as new after a restart */
 void cfg_set_volume(int v);
 void cfg_lux(int raw, int ref);	/* 0, 0 = none */
 void cfg_set_confirmed(int v);
+void cfg_set_zb_dbm(int v);
 void cfg_wake(void);		/* stores the alarm clock */
 void cfg_wake_from(uint32_t t);
 int cfg_set_api_key(const uint8_t *key);
@@ -160,6 +165,7 @@ int json_get_str(const char *js, const char *key, char *out, int outlen);
 int json_get_int(const char *js, const char *key, int *out);
 const char *json_get_obj(const char *js, const char *key);
 int form_get(const char *body, const char *key, char *out, int outlen);
+int text_ok(const char *s);	/* can be shown and sent to Home Assistant */
 void reboot_later(int ms);
 extern volatile int rebooting;
 extern volatile int reboot_hold;	/* 1 = a restart has to wait */
@@ -178,10 +184,11 @@ int wlan_rssi(void);		/* dBm, 0 = not known */
 int net_send(int fd, const void *b, int n, int ms_max);
 void wlan_check_ip(void);	/* main.c */
 
-/* ---- name.c: the host name ---- */
+/* ---- name.c: the host name and the name for people ---- */
 int host_ok(const char *s);
 const char *host_default(void);	/* DGNWG02LM-XXXX */
 const char *host_name(void);	/* the one in use */
+const char *dev_name(void);	/* in Home Assistant and on the web page */
 void host_step(void);
 
 /* ---- setup.c: the setup WLAN ---- */
@@ -338,11 +345,15 @@ const char *jn_net(int *channel);
 const char *jn_version(void);		/* "" = not known */
 const char *jn_version_text(void);	/* for people */
 int jn_joined(int *channel);
+#define JN_DBM_MIN -32
+#define JN_DBM_MAX 10
 int jn_power(int *dbm);		/* transmit power, 0 = not known */
+int jn_power_can(void);		/* 1 = this router firmware can change it */
+void jn_power_set(int dbm);	/* stores it and tells the chip soon */
 int jn_empty(void);
 unsigned jn_changes(void);
 void jn_poll(void);
-#define JN_NEWEST "26.10.0.3"	/* the newest one, see zigbee/ */
+#define JN_NEWEST "26.10.0.4"	/* the newest one, see zigbee/ */
 #define ZB_FILE "LumiRouter-DGNWG02LM.bin"	/* its name in the releases */
 extern volatile int jn_busy;
 
@@ -382,6 +393,7 @@ void api_forget_key(void);	/* Home Assistant sets a new one */
 /* both ways to Home Assistant */
 void ha_state_changed(void);
 void ha_tones_changed(void);	/* tells Home Assistant the new list */
+void ha_name_changed(void);
 
 /* ---- mdns.c: Home Assistant finds the gateway ---- */
 void mdns_start(void);		/* again after every WLAN connection */
@@ -392,6 +404,7 @@ void mqtt_start(void);
 int mqtt_connected(void);
 void mqtt_publish_state(void);
 void mqtt_tones_changed(void);
+void mqtt_name_changed(void);
 void mqtt_button(const char *type);
 void mqtt_forget(void);		/* removes the device from Home Assistant */
 

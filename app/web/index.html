@@ -15,7 +15,7 @@ header{display:flex;align-items:center;gap:20px;padding-top:24px;padding-bottom:
 .dev{--c:#8a9996;--g:0;flex:none;width:92px;height:92px;border-radius:50%;background:var(--c);display:grid;place-items:center;box-shadow:0 0 calc(var(--g)*34px) var(--c);transition:background .3s,box-shadow .3s}
 .dev i{width:74px;height:74px;border-radius:50%;background:var(--body);display:block;border:1px solid var(--shade)}
 h1{font-size:24px;line-height:1.2;margin:0 0 4px;font-weight:650}
-h1 span{font-weight:400;color:var(--soft);overflow-wrap:anywhere}
+h1{overflow-wrap:anywhere}#hn{font-weight:400;color:var(--soft)}
 header p{margin:0;color:var(--soft)}
 .lang{margin-left:auto;align-self:flex-start;flex:none;display:flex;border:1px solid var(--shade);border-radius:9px;overflow:hidden}.lang button{all:unset;cursor:pointer;min-width:44px;min-height:44px;text-align:center;font-size:14px;color:var(--soft)}.lang button[aria-pressed=true]{background:var(--acc);color:var(--on);font-weight:600}.lang button:focus-visible{outline:3px solid var(--acc);outline-offset:-3px}
 nav{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line)}
@@ -74,7 +74,7 @@ pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);bo
 <body>
 <header>
 <div class="dev" id="dev"><i></i></div>
-<div><h1>Xiaomi Gateway 2 <span id="hn"></span></h1><p id="sub">Verbinde ...</p></div>
+<div><h1><span id="nm">Xiaomi Gateway 2</span> <span id="hn"></span></h1><p id="sub">Verbinde ...</p></div>
 <div class="lang" id="lang" role="group" aria-label="Sprache"><button data-l="de" title="Deutsch">DE</button><button data-l="en" title="English">EN</button></div>
 </header>
 <nav><div role="tablist" id="tabs">
@@ -155,6 +155,12 @@ pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);bo
 <div class="row"><button class="b p" id="pair">Kopplung starten</button><button class="b" id="jreset">Nur neu starten</button></div>
 <p class="state" id="pairst" role="status"></p>
 </section>
+<section><h2>Sendeleistung</h2>
+<p>So stark sendet der Zigbee-Chip. +10 dBm (10 mW) ist sein Höchstwert, 3 dB weniger halbieren die Leistung. Weniger genügt, wenn die Geräte nah sind, und stört WLAN und andere Funknetze weniger.</p>
+<form id="fp"><label class="field"><span>Sendeleistung (dBm)</span><input type="number" name="zb_dbm" min="-32" max="10" required><small>Zurzeit: <b id="zpow">–</b></small></label>
+<p class="hint" id="zpold" hidden>Dafür braucht der Zigbee-Chip die Router-Firmware ab Version 26.10.0.4.</p>
+<p class="hint">Der Chip kennt 26 Stufen und nimmt die nächstliegende. Verliert der Router sein Netz, stell den Wert wieder höher.</p>
+<button class="b p">Speichern</button></form></section>
 <section><h2>Zigbee-Chip flashen</h2>
 <p>Für die Router-Firmware. Wähle ihre Datei (.bin) oder lass das Gateway sie von GitHub laden. Der bisherige Inhalt des Chips wird überschrieben.</p>
 <p>Installiert: <b id="zver">–</b></p>
@@ -209,6 +215,9 @@ pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);bo
 <section><h2>Uhrzeit</h2><p id="clkt"></p>
 <form id="fz" autocomplete="off"><label class="field"><span>Zeitserver</span><input type="text" name="ntp" maxlength="63" placeholder="pool.ntp.org" autocapitalize="off" spellcheck="false"><small>Leer lassen für pool.ntp.org. Es geht auch dein Router, zum Beispiel fritz.box.</small></label>
 <label class="field" id="tzl"><span>Zeitzone</span><input type="text" name="tz" maxlength="63" placeholder="CET-1CEST,M3.5.0,M10.5.0/3" autocapitalize="off" spellcheck="false"><small>Leer lassen für Deutschland, Österreich und die Schweiz. Für andere Länder in der Schreibweise von POSIX.</small></label>
+<button class="b p">Speichern</button></form></section>
+<section><h2>Name</h2><p>Steht oben auf dieser Seite, und Home Assistant übernimmt ihn für das Gerät. Hast du es dort selbst umbenannt, gilt dort weiter dein Name.</p>
+<form id="fd" autocomplete="off"><label class="field"><span>Name des Gateways</span><input type="text" name="dev_name" maxlength="40" placeholder="Xiaomi Gateway 2"><small>Zum Beispiel Gateway Flur. Leer lassen für Xiaomi Gateway 2.</small></label>
 <button class="b p">Speichern</button></form></section>
 <section><h2>Name im Netzwerk</h2><p>Unter diesem Namen steht das Gateway im Router. Mit direkter Verbindung zu Home Assistant ist es auch unter <b id="hloc"></b> erreichbar. Speichern startet das Gateway neu.</p>
 <form id="fh" autocomplete="off"><label class="field"><span>Hostname</span><input type="text" name="hostname" maxlength="32" pattern="[A-Za-z0-9]([A-Za-z0-9\-]*[A-Za-z0-9])?" title="Buchstaben ohne Umlaute, Ziffern und Bindestriche, am Anfang und Ende kein Bindestrich" autocapitalize="off" spellcheck="false"><small>Leer lassen für <b id="hdef"></b></small></label>
@@ -277,7 +286,7 @@ put('s_ha',T(up?'verbunden':'nicht verbunden')+(dir?', '+T('direkt')+(up?', '+T(
 $('lraw').textContent=s.raw<0?'–':s.raw;$('lclr').hidden=!s.cfg.lux_ref;$('luxt').textContent=T(s.cfg.lux_ref?'Abgeglichen: Rohwert {} entspricht {} lx. Für einen neuen Abgleich miss wieder direkt am Gateway.':'Die Werte sind vorläufig, sie beruhen erst auf wenigen Messungen. Bei Tageslicht zeigt das Gateway zu viel an. Weicht dein Luxmeter ab, dann miss direkt am Gateway bei ausgeschaltetem Ring und trag den Wert ein. Der Rohwert muss dabei zwischen 250 und 4000 liegen.',s.cfg.lux_raw,s.cfg.lux_ref);
 $('nlux').textContent=s.lux<0?'–':s.lux+' lx'+(s.dark?' '+T('(Nachtmodus ist aktiv)'):'');$('warnn').hidden=!s.warning;$('warnn').textContent=T(['','Warnung: Das WLAN bricht immer wieder ab. Vielleicht stört es jemand.','Warnung: Das WLAN war weg.','Warnung: Home Assistant ist nicht erreichbar.'][s.warning]||'');
 {const inst=s.upd.some(u=>u.pct>=0),url=upurl(s);$('gitl').hidden=!s.repo;$('unew').hidden=!s.notes||inst;if(s.notes)$('unew').href=s.notes;$('uchk').disabled=inst||!(url[0]||url[1]);s.upd.forEach((u,i)=>{$('ust'+i).textContent=!url[i]?'':UN[i]+': '+(u.pct>=0?T('Installiere, {} % ...',u.pct):T(u.msg));const b=$('uins'+i);b.hidden=!u.new||inst;b.textContent=T('{} {} installieren',UN[i],u.ver)});const z=s.upd[1];$('zgit').hidden=!z.new||inst;$('zgit').textContent=T('Version {} installieren',z.ver);if(!busy&&(zup||z.pct>=0)){$('jnst').textContent=$('ust1').textContent;zup=z.pct>=0}}
-$('hn').textContent=s.host;document.title=s.host+' – Xiaomi Gateway 2';$('hloc').textContent=s.host+'.local';$('hdef').textContent=$('fh').hostname.placeholder=s.host_def;
+$('nm').textContent=s.cfg.dev_name||'Xiaomi Gateway 2';$('hn').textContent=s.host;document.title=(s.cfg.dev_name||s.host)+' – Xiaomi Gateway 2';$('hloc').textContent=s.host+'.local';$('hdef').textContent=$('fh').hostname.placeholder=s.host_def;
 $('setpw').textContent=T(s.cfg.web_pass_set?'Es gilt dein Web-Passwort, wenn es mindestens 8 Zeichen hat, sonst „gateway2setup“.':'Passwort: gateway2setup. Lege unten ein Web-Passwort mit mindestens 8 Zeichen fest, dann gilt dieses.');
 if(s.jn_busy)put('s_jn',T('wird gelesen oder geschrieben'));else zshow();put('s_version',s.version);put('s_id',s.id);put('s_bank',bank(s.bank));put('s_conf',T(s.confirmed?'ja':'nein, Rückfall ist aktiv'));
 $('encs').hidden=!dir;$('encr').hidden=$('ench').hidden=!s.cfg.key_set;$('enct').textContent=T(s.cfg.key_set?'Die Verbindung zu Home Assistant ist mit einem eigenen Schlüssel gesichert. Ohne ihn nimmt das Gateway keine Verbindung an.':'Noch nicht eingerichtet. Home Assistant vergibt den Schlüssel selbst, sobald es sich verbindet.');
@@ -288,7 +297,7 @@ for(const b of $('fxs').children)b.setAttribute('aria-pressed',b.dataset.fx==l.f
 for(const b of $('sws').querySelectorAll('.sw'))b.setAttribute('aria-pressed',b.dataset.c?!l.rainbow&&b.dataset.c==hex(l.r)+hex(l.g)+hex(l.b):!!l.rainbow);
 if(document.activeElement!=$('col')&&(l.r||l.g||l.b))$('col').value='#'+hex(l.r)+hex(l.g)+hex(l.b);if(document.activeElement!=$('bri'))$('bri').value=l.bri;
 wkShow(s);$('tzl').hidden=!!dir;$('clkt').textContent=T(dir?'Uhrzeit und Zeitzone kommen von Home Assistant. Antwortet es nach dem Start 2 Minuten lang nicht, fragt das Gateway den Zeitserver.':'Mit MQTT fragt das Gateway einen Zeitserver nach der Uhrzeit.');
-if(!filled){filled=1;const f=$('fm');for(const k of['mqtt_host','mqtt_port','mqtt_user'])f[k].value=s.cfg[k];f.ha_direct.value=dir?'1':'0';way();for(const i of['fh','fn','fa','fs','fu','fb','fz'])for(const e of $(i).elements)if(e.name)e.type=='checkbox'?e.checked=!!s.cfg[e.name]:e.value=s.cfg[e.name];wt();$('vol').value=s.cfg.volume;$('volv').textContent=s.cfg.volume+' %'}}
+if(!filled){filled=1;const f=$('fm');for(const k of['mqtt_host','mqtt_port','mqtt_user'])f[k].value=s.cfg[k];f.ha_direct.value=dir?'1':'0';way();for(const i of['fh','fn','fa','fs','fu','fb','fz','fd','fp'])for(const e of $(i).elements)if(e.name)e.type=='checkbox'?e.checked=!!s.cfg[e.name]:e.value=s.cfg[e.name];wt();$('vol').value=s.cfg.volume;$('volv').textContent=s.cfg.volume+' %'}}
 async function load(){if(polling)return;polling=1;try{const r=await req('/status',{},8000);if(r.ok)show(r.json())}catch(e){$('sub').textContent=T('Gateway nicht erreichbar')}polling=0}
 load();setInterval(()=>{if(!busy&&!document.hidden)load()},5000);
 
@@ -306,7 +315,7 @@ function way(){const d=$('fm').ha_direct.value=='1';$('mq').hidden=d;$('hadd').h
 $('fm').onchange=way;
 $('fm').onsubmit=async e=>{e.preventDefault();const f=e.target;if(st&&!st.cfg.ha_direct&&st.cfg.mqtt_host&&f.ha_direct.value=='1'&&!await ask(T('Direkt verbinden?'),T('Das Gateway verschwindet aus MQTT und kommt als ESPHome-Gerät neu dazu. Automationen mit seinen bisherigen Entitäten musst du anpassen.'),T('Umstellen')))return;cfg(new FormData(f));f.mqtt_pass.value='';f.mqtt_pass_clear.checked=false};
 // the forms of the new functions: every value is sent, also a box that is off
-for(const i of['fh','fn','fa','fs','fu','fb','fz'])$(i).onsubmit=e=>{e.preventDefault();const o={};for(const x of e.target.elements)if(x.name)o[x.name]=x.type=='checkbox'?+x.checked:x.value.trim();cfg(o)};
+for(const i of['fh','fn','fa','fs','fu','fb','fz','fd','fp'])$(i).onsubmit=async e=>{e.preventDefault();const o={};for(const x of e.target.elements)if(x.name)o[x.name]=x.type=='checkbox'?+x.checked:x.value.trim();if(await cfg(o)&&i=='fp')zask().catch(()=>{})};
 function wt(){if(!tones||!st)return;for(const[i,v,d]of[['wtone',st.cfg.warn_tone,'alarm'],['wktone',st.cfg.wk_tone,'clock']]){const w=$(i);w.replaceChildren(...tones.own.map(o=>new Option(o.name,o.name)),...tones.tones.map(o=>new Option(T(o.name),o.key)));w.value=v;if(!w.value)w.value=d}}
 // ---- alarm clock. Home Assistant can change it at any time: the form follows, unless somebody is just filling it in
 let wkHad='',wkEdit=0;const DAY=[T('So'),T('Mo'),T('Di'),T('Mi'),T('Do'),T('Fr'),T('Sa')];
@@ -353,7 +362,7 @@ $('pair').onclick=async()=>{if(!await ask(T('Kopplung starten?'),T('Der Zigbee-C
 let ok=0;zrun++;lock(1);$('pairst').textContent=T('Lösche altes Netz ...');try{$('pairst').textContent=await post('/jn5169/pair',null,40000)+'.';ok=1}catch(e){$('pairst').textContent=T('Fehler: {}',why(e))}lock(0);if(ok)zwait()};
 $('jreset').onclick=async()=>{if(await act('/jn5169/reset'))zwait()};
 // ---- is the Zigbee chip in a network? It tells only when asked
-function zshow(){const t=!zn?'–':T({joined:'mit dem Zigbee-Netz verbunden, Kanal {}',search:'sucht ein offenes Zigbee-Netz',rejoin:'sucht sein Zigbee-Netz wieder',old:'Router läuft, meldet sein Netz aber nicht',none:'Router-Firmware antwortet nicht',busy:'beschäftigt'}[zn.net],zn.ch)+(zn&&'dbm'in zn?', '+T('Sendeleistung {} dBm',(zn.dbm>0?'+':'')+zn.dbm):'');put('s_jn',t,zn&&zn.net=='joined'?'good':'');put('znet',t,zn&&zn.net=='joined'?'good':'');
+function zshow(){const p=zn&&'dbm'in zn?(zn.dbm>0?'+':'')+zn.dbm+' dBm':'',t=!zn?'–':T({joined:'mit dem Zigbee-Netz verbunden, Kanal {}',search:'sucht ein offenes Zigbee-Netz',rejoin:'sucht sein Zigbee-Netz wieder',old:'Router läuft, meldet sein Netz aber nicht',none:'Router-Firmware antwortet nicht',busy:'beschäftigt'}[zn.net],zn.ch)+(p?', '+T('Sendeleistung {}',p):'');$('zpow').textContent=p||T('nicht bekannt');$('zpold').hidden=!zn||!!zn.can||/none|busy/.test(zn.net);put('s_jn',t,zn&&zn.net=='joined'?'good':'');put('znet',t,zn&&zn.net=='joined'?'good':'');
 const v=zn?zn.ver:'–';for(const i of['s_jv','zver'])put(i,T(v),/aktuell/.test(v)?'good':'')}
 async function zask(){if(busy)return'';const r=await req('/jn5169/net',{},5000);if(r.ok)zn=r.json();zshow();return zn?zn.net:''}
 async function zwait(){const s=$('pairst'),t0=Date.now(),n=++zrun;let miss=0;zn=null;

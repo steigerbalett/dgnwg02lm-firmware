@@ -1,0 +1,273 @@
+From eb081479c047d68ba3b06d7dc29f3f0103578e88 Mon Sep 17 00:00:00 2001
+From: steigerbalett <steigerbalett@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 08:39:05 +0000
+Subject: [PATCH] Make the TX power adjustable over the serial line
+
+Serial command 0x000B with one data byte sets the TX power to this signed
+value in dBm (-32 to +10), without data it only reads it. The answer is
+"Power: +10 dBm" with the value the MAC holds afterwards.
+
+The value applies until the next reset and is not written to the EEPROM: the
+host sends it again. The default stays at +10 dBm, boards with an external FEM
+keep their fixed limits. The network state now names the TX power while the
+router is not joined as well, so the host can see that it has to send it.
+---
+ README.md                 |  2 +-
+ makefile                  |  2 +-
+ src/app_router_node.c     | 83 ++++++++++++++++++++++++++++++---------
+ src/app_router_node.h     |  2 +
+ src/app_serial_commands.c | 21 ++++++++--
+ 5 files changed, 86 insertions(+), 24 deletions(-)
+
+diff --git a/README.md b/README.md
+index a0e107d..fdbff5f 100644
+--- a/README.md
++++ b/README.md
+@@ -9,7 +9,7 @@ These instructions assume **OpenWrt** is already installed on the gateway. If no
+ | Device | Firmware file |
+ |---|---|
+ | Xiaomi DGNWG05LM | `LumiRouter-DGNWG05LM.bin` |
+-| Xiaomi DGNWG02LM | `LumiRouter-DGNWG02LM.bin` (flash via external UART programmer or the replacement firmware of the Wi-Fi chip, which can ask for the network state with serial command `0x0009` and for the version with `0x000A`) |
++| Xiaomi DGNWG02LM | `LumiRouter-DGNWG02LM.bin` (flash via external UART programmer or the replacement firmware of the Wi-Fi chip, which can ask for the network state with serial command `0x0009` and for the version with `0x000A`, and set the TX power with `0x000B`) |
+ | Aqara ZHWG11LM | `LumiRouter-ZHWG11LM.bin` |
+ 
+ **Web interface**
+diff --git a/makefile b/makefile
+index c08640d..fcc0ac2 100644
+--- a/makefile
++++ b/makefile
+@@ -16,7 +16,7 @@ SERIAL_COMMANDS ?= 1
+ CFLAGS += -DSERIAL_COMMANDS=$(SERIAL_COMMANDS)
+ 
+ # Application version
+-VERSION_STRING ?= 26.10.0.3
++VERSION_STRING ?= 26.10.0.4
+ CFLAGS         += -DVERSION_STRING=\"$(VERSION_STRING)\"
+ 
+ # Application build date
+diff --git a/src/app_router_node.c b/src/app_router_node.c
+index 5725fbd..1a80778 100644
+--- a/src/app_router_node.c
++++ b/src/app_router_node.c
+@@ -37,8 +37,9 @@
+ 
+ #define APP_NODE_STATE_MAGIC 0x4C524E01UL /* LR + N (NodeState) + revision 1 */
+ 
+-/* Maximum TX power supported by JN5169. */
+-#define TX_POWER_DBM 10
++/* TX power range of JN5169, the MAC maps a value to the nearest of 26 levels. */
++#define TX_POWER_MIN_DBM (-32)
++#define TX_POWER_MAX_DBM 10
+ 
+ #define JOIN_RETRY_TIME   ZTIMER_TIME_SEC(10)
+ #define REJOIN_RETRY_TIME ZTIMER_TIME_SEC(60)
+@@ -55,6 +56,7 @@ typedef struct {
+ } APP_tsNodeStateRecord;
+ 
+ PRIVATE void APP_vSetTxPower(void);
++PRIVATE void APP_vFormatTxPower(char *pcText);
+ PRIVATE void APP_vBdbInit(void);
+ PRIVATE void APP_vStartNetworkSteering(void);
+ PRIVATE void APP_vStartNetworkRejoin(void);
+@@ -68,6 +70,7 @@ PRIVATE void APP_vPrintAPSTable(void);
+ #endif
+ 
+ PRIVATE APP_teNodeState eNodeState;
++PRIVATE int8 i8TxPower = TX_POWER_MAX_DBM;
+ 
+ /**
+  * @brief Initialises the router application.
+@@ -225,46 +228,88 @@ PUBLIC void APP_cbTimerNetworkRetry(void *pvParam)
+ PUBLIC const char *APP_pcGetNetworkState(void)
+ {
+     static char acJoined[] = "Network: joined 00, +00 dBm";
++    static char acRejoining[] = "Network: rejoining, +00 dBm";
++    static char acSearching[] = "Network: searching, +00 dBm";
+     uint8 u8Channel;
+-    uint8 u8Power;
+-    uint32 u32Power = 0U;
+-    int8 i8Power;
+ 
+     switch (eNodeState) {
+     case E_NODE_JOINED:
+         u8Channel = ZPS_u8AplZdoGetRadioChannel();
+         acJoined[16] = (char)('0' + ((u8Channel / 10U) % 10U));
+         acJoined[17] = (char)('0' + (u8Channel % 10U));
+-
+-        /* The value the MAC holds now, not the one set above. */
+-        eAppApiPlmeGet(PHY_PIB_ATTR_TX_POWER, &u32Power);
+-        i8Power = (int8)u32Power;
+-        u8Power = (uint8)((i8Power < 0) ? -i8Power : i8Power);
+-        acJoined[20] = (i8Power < 0) ? '-' : '+';
+-        acJoined[21] = (char)('0' + ((u8Power / 10U) % 10U));
+-        acJoined[22] = (char)('0' + (u8Power % 10U));
++        APP_vFormatTxPower(&acJoined[20]);
+         return acJoined;
+ 
+     case E_NODE_REJOIN_REQUIRED:
+-        return "Network: rejoining";
++        APP_vFormatTxPower(&acRejoining[20]);
++        return acRejoining;
+ 
+     default:
+-        return "Network: searching";
++        APP_vFormatTxPower(&acSearching[20]);
++        return acSearching;
++    }
++}
++
++/**
++ * @brief Describes the TX power as text for the serial command.
++ */
++PUBLIC const char *APP_pcGetTxPower(void)
++{
++    static char acPower[] = "Power: +00 dBm";
++
++    APP_vFormatTxPower(&acPower[7]);
++    return acPower;
++}
++
++/**
++ * @brief Writes the TX power as sign and two digits.
++ */
++PRIVATE void APP_vFormatTxPower(char *pcText)
++{
++    uint32 u32Power = 0U;
++    int8 i8Power;
++    uint8 u8Power;
++
++    /* The value the MAC holds now, not the one that was requested. */
++    eAppApiPlmeGet(PHY_PIB_ATTR_TX_POWER, &u32Power);
++    i8Power = (int8)u32Power;
++    u8Power = (uint8)((i8Power < 0) ? -i8Power : i8Power);
++    pcText[0] = (i8Power < 0) ? '-' : '+';
++    pcText[1] = (char)('0' + ((u8Power / 10U) % 10U));
++    pcText[2] = (char)('0' + (u8Power % 10U));
++}
++
++/**
++ * @brief Changes the TX power until the next reset.
++ * @details The value is not stored, a host that wants another one than the
++ * default sends it again. Has no effect on boards with an external FEM.
++ */
++PUBLIC void APP_vChangeTxPower(int8 i8Dbm)
++{
++    if (i8Dbm > TX_POWER_MAX_DBM) {
++        i8Dbm = TX_POWER_MAX_DBM;
+     }
++    else if (i8Dbm < TX_POWER_MIN_DBM) {
++        i8Dbm = TX_POWER_MIN_DBM;
++    }
++
++    i8TxPower = i8Dbm;
++    APP_vSetTxPower();
+ }
+ 
+ /**
+  * @brief Sets the TX power of boards without an external FEM.
+- * @details +10 dBm is the maximum supported by JN5169, as used by the original
+- * Zigbee module firmware in the Xiaomi DGNWG05LM gateway. DGNWG02LM is assumed
+- * to have no external FEM on the JN5169, so the same limit applies.
++ * @details The default is +10 dBm, the maximum supported by JN5169, as used by
++ * the original Zigbee module firmware in the Xiaomi DGNWG05LM gateway.
++ * DGNWG02LM is assumed to have no external FEM on the JN5169, so the same limit
++ * applies.
+  * A reset of the MAC may restore the default, so this is called again whenever
+  * the router has joined a network.
+  */
+ PRIVATE void APP_vSetTxPower(void)
+ {
+ #if defined(BOARD_DGNWG05LM) || defined(BOARD_DGNWG02LM)
+-    eAppApiPlmeSet(PHY_PIB_ATTR_TX_POWER, TX_POWER_DBM);
++    eAppApiPlmeSet(PHY_PIB_ATTR_TX_POWER, (uint32)i8TxPower);
+ #endif
+ }
+ 
+diff --git a/src/app_router_node.h b/src/app_router_node.h
+index f9d9572..fd8ff9b 100644
+--- a/src/app_router_node.h
++++ b/src/app_router_node.h
+@@ -11,5 +11,7 @@
+ PUBLIC void APP_vInitialiseRouter(void);
+ PUBLIC void APP_cbTimerNetworkRetry(void *pvParam);
+ PUBLIC const char *APP_pcGetNetworkState(void);
++PUBLIC const char *APP_pcGetTxPower(void);
++PUBLIC void APP_vChangeTxPower(int8 i8Dbm);
+ 
+ #endif /* APP_ROUTER_NODE_H */
+diff --git a/src/app_serial_commands.c b/src/app_serial_commands.c
+index 0b98439..df54b33 100644
+--- a/src/app_serial_commands.c
++++ b/src/app_serial_commands.c
+@@ -35,12 +35,13 @@
+ enum {
+     E_SC_MSG_GET_NETWORK_STATE = 0x0009,
+     E_SC_MSG_GET_VERSION = 0x000A,
++    E_SC_MSG_TX_POWER = 0x000B,
+     E_SC_MSG_RESET = 0x0011,
+     E_SC_MSG_ERASE_PERSISTENT_DATA = 0x0012
+ };
+ 
+ PRIVATE void APP_vProcessRxChar(uint8 u8Char);
+-PRIVATE void APP_vProcessCommand(uint8 u8Command);
++PRIVATE void APP_vProcessCommand(uint8 u8Command, const uint8 *pu8Data);
+ 
+ /**
+  * @brief Process queued serial receive data
+@@ -82,6 +83,7 @@ PRIVATE void APP_vProcessRxChar(uint8 u8Char)
+ {
+     static uint8 au8Header[SL_HEADER_SIZE];
+     static uint8 u8FrameLength = SL_RX_IDLE;
++    static uint8 u8Data;
+     static uint8 u8Checksum;
+     static bool_t bEscaped = FALSE;
+ 
+@@ -103,7 +105,7 @@ PRIVATE void APP_vProcessRxChar(uint8 u8Char)
+             (au8Header[0] == 0U) &&
+             (au8Header[2] == 0U) &&
+             (au8Header[3] == (u8FrameLength - SL_FRAME_MIN_SIZE))) {
+-            APP_vProcessCommand(au8Header[1]);
++            APP_vProcessCommand(au8Header[1], (au8Header[3] != 0U) ? &u8Data : NULL);
+         }
+ 
+         u8FrameLength = SL_RX_IDLE;
+@@ -130,6 +132,10 @@ PRIVATE void APP_vProcessRxChar(uint8 u8Char)
+     if (u8FrameLength < SL_HEADER_SIZE) {
+         au8Header[u8FrameLength] = u8Char;
+     }
++    else {
++        /* The checksum first, then the data byte, if there is one. */
++        u8Data = u8Char;
++    }
+ 
+     /* A valid frame XOR is zero. */
+     u8Checksum ^= u8Char;
+@@ -138,8 +144,9 @@ PRIVATE void APP_vProcessRxChar(uint8 u8Char)
+ 
+ /**
+  * @brief Process a decoded jntool command.
++ * @param pu8Data Data byte or NULL
+  */
+-PRIVATE void APP_vProcessCommand(uint8 u8Command)
++PRIVATE void APP_vProcessCommand(uint8 u8Command, const uint8 *pu8Data)
+ {
+     DBG_vPrintf(TRACE_SERIAL, "Serial: RX command=%02x\n", u8Command);
+ 
+@@ -152,6 +159,14 @@ PRIVATE void APP_vProcessCommand(uint8 u8Command)
+         APP_vSendSerialMessage("Version: " VERSION_STRING);
+         break;
+ 
++    case E_SC_MSG_TX_POWER:
++        /* Set to the signed value in dBm, or only read without data. */
++        if (pu8Data != NULL) {
++            APP_vChangeTxPower((int8)*pu8Data);
++        }
++        APP_vSendSerialMessage(APP_pcGetTxPower());
++        break;
++
+     case E_SC_MSG_RESET:
+         APP_vSendSerialMessage("Reset...........");
+         vAHI_SwReset();
+-- 
+2.43.0
+

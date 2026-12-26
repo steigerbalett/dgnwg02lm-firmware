@@ -1,6 +1,7 @@
 /* The host name: what the router shows (DHCP) and, with .local behind it, what
  * mDNS answers. Without a setting it is DGNWG02LM-XXXX with the end of the MAC
- * address, the same as the name of the setup WLAN. */
+ * address, the same as the name of the setup WLAN. The name for people may be
+ * any text, Home Assistant takes it over. */
 #include <stdio.h>
 #include <string.h>
 #include "dgw.h"
@@ -30,6 +31,11 @@ const char *host_default(void)
 const char *host_name(void)
 {
 	return host_ok(cfg.hostname) ? cfg.hostname : def;
+}
+
+const char *dev_name(void)
+{
+	return text_ok(cfg.dev_name) ? cfg.dev_name : DGW_PRODUCT;
 }
 
 /* The MAC address is there once the WLAN chip runs, but nothing tells when. So the

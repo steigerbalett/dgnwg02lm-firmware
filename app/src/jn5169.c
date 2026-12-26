@@ -338,23 +338,31 @@ static int bl_refused(void)
 
 /* ---- running router firmware ----
  * LumiRouter takes the serial commands of jntool at 115200 baud:
- * 0x01, escaped (type[2], length[2], checksum), 0x03; it answers in text.
+ * 0x01, escaped (type[2], length[2], checksum, data), 0x03; it answers in text.
  * An unknown command is answered too, that shows that the router runs. */
 #define APP_NET   0x09	/* since zigbee/0003.patch, "Network: joined 15",
 			 * since zigbee/0005.patch also ", +10 dBm" */
 #define APP_VER   0x0A	/* since zigbee/0004.patch, "Version: 26.10.0.2" */
+#define APP_POWER 0x0B	/* since zigbee/0006.patch, sets the transmit power to
+			 * the byte with it, "Power: +10 dBm" */
+#define POWER_SINCE "26.10.0.4"
 #define APP_PING  0x10
 #define APP_ERASE 0x12
 
-/* one command, the answer goes to rx, "" = none */
-static int app_ask(uint8_t cmd, char *rx, int size, int timeout_ms)
+/* one command, with a byte of data or NULL; the answer goes to rx, "" = none */
+static int app_send(uint8_t cmd, const int8_t *data, char *rx, int size,
+		    int timeout_ms)
 {
-	uint8_t f[12];
-	int n = 0, i, got;
-	const uint8_t body[5] = { 0, cmd, 0, 0, cmd };	/* last = checksum */
+	uint8_t f[14], body[6] = { 0, cmd, 0, 0, cmd };	/* last = checksum */
+	int n = 0, i, got, len = 5;
 
+	if (data) {
+		body[3] = 1;
+		body[len++] = (uint8_t)*data;
+		body[4] ^= 1 ^ body[5];
+	}
 	f[n++] = 0x01;
-	for (i = 0; i < 5; i++) {
+	for (i = 0; i < len; i++) {
 		if (body[i] < 0x10) {
 			f[n++] = 0x02;
 			f[n++] = body[i] ^ 0x10;
@@ -376,6 +384,11 @@ static int app_ask(uint8_t cmd, char *rx, int size, int timeout_ms)
 	return 0;
 }
 
+static int app_ask(uint8_t cmd, char *rx, int size, int timeout_ms)
+{
+	return app_send(cmd, NULL, rx, size, timeout_ms);
+}
+
 static int app_cmd(uint8_t cmd, const char *expect)
 {
 	char rx[80];
@@ -395,6 +408,7 @@ static char version[16];		/* "" = not known */
 static char version_text[40] = "nicht erkannt";
 static volatile int joined = -1, joined_ch, silent;
 static volatile int power, power_known;	/* dBm */
+static volatile int hurry;	/* 1 = jn_poll() asks at once */
 static volatile unsigned changes;
 static volatile int empty;	/* erased, and no complete firmware since then */
 
@@ -450,6 +464,26 @@ int jn_power(int *dbm)
 	return power_known;
 }
 
+static void set_power(int known, int dbm)
+{
+	if (known == power_known && (!known || dbm == power))
+		return;
+	power = dbm;
+	power_known = known;
+	changes++;
+}
+
+int jn_power_can(void)
+{
+	return power_known && version[0] && !ver_newer(POWER_SINCE, version);
+}
+
+void jn_power_set(int dbm)
+{
+	cfg_set_zb_dbm(dbm);
+	hurry = 1;
+}
+
 /* goes up with every change of these */
 unsigned jn_changes(void)
 {
@@ -463,9 +497,10 @@ void jn_poll(void)
 	uint32_t now = os_ticks_to_msec(os_ticks_get());
 	int ch;
 
-	if (jn_busy || (last && now - last <
+	if (jn_busy || (!hurry && last && now - last <
 			(uint32_t)(version[0] && !silent ? 60000 : 20000)))
 		return;
+	hurry = 0;
 	last = now | 1;
 	jn_net(&ch);
 }
@@ -500,6 +535,21 @@ static void find_version(int knows_net)
 	}
 }
 
+/* The router starts with +10 dBm every time, so it is told the setting whenever
+ * its answer shows another value. */
+static void want_power(void)
+{
+	int8_t dbm = cfg.zb_dbm;
+	char rx[40], *p;
+
+	if (!jn_power_can() || power == dbm ||
+	    app_send(APP_POWER, &dbm, rx, sizeof(rx), 100) < 0)
+		return;
+	p = strstr(rx, "Power: ");
+	if (p)
+		set_power(1, atoi(p + 7));
+}
+
 /* Is the router in a network? "joined" (then with the channel), "search",
  * "rejoin" (its network is gone at the moment), "old" (runs, but does not know
  * the command), "none" (no answer), "busy" */
@@ -507,7 +557,7 @@ const char *jn_net(int *channel)
 {
 	const char *ret = "none";
 	char rx[40], *p;
-	int try, known = 0;
+	int try, known = 0, dbm = 0;
 
 	*channel = 0;
 	if (take(rx, sizeof(rx)) < 0)
@@ -519,11 +569,6 @@ const char *jn_net(int *channel)
 		if (p && !strncmp(p + 9, "joined ", 7)) {
 			*channel = atoi(p + 16);
 			ret = "joined";
-			p = strchr(p, ',');
-			if (p && strstr(p, "dBm")) {
-				power = atoi(p + 1);
-				known = 1;
-			}
 		} else if (p && !strncmp(p + 9, "search", 6)) {
 			ret = "search";
 		} else if (p && !strncmp(p + 9, "rejoin", 6)) {
@@ -531,15 +576,21 @@ const char *jn_net(int *channel)
 		} else if (strstr(rx, "Unknown command")) {
 			ret = "old";
 		}
+		if (p && (p = strchr(p, ',')) && strstr(p, "dBm")) {
+			dbm = atoi(p + 1);
+			known = 1;
+		}
 	}
-	power_known = known;
 	if (strcmp(ret, "none")) {
 		silent = 0;
+		set_power(known, dbm);
 		find_version(strcmp(ret, "old") != 0);
 		set_net(!strcmp(ret, "old") ? -1 : *channel != 0, *channel);
+		want_power();
 	} else if (silent < 3 && ++silent == 3) {	/* not just starting */
 		if (joined >= 0)
 			set_net(0, 0);
+		set_power(0, 0);
 		set_version("");
 	}
 	release();
@@ -649,6 +700,7 @@ int jn_flash_begin(uint32_t total, int erase_eeprom, char *msg, int msglen)
 	reboot_hold = 1;	/* a restart now would leave half a firmware */
 	set_version("");
 	set_net(-1, 0);
+	set_power(0, 0);
 	forget = erase_eeprom != 0;
 	blk_n = 0;
 	wr_addr = 0;

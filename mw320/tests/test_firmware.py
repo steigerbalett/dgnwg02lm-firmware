@@ -444,9 +444,17 @@ async def part_zigbee():
     ha, by, st, _ = await session(d, await set_key(), "")
     seen, z = [], by["zigbee_firmware"]
     ha.subscribe_states(lambda s: seen.append(s.state) if s.key == z and seen[-1:] != [s.state] else None)
-    expect(await wait(d, lambda: seen[-1:] == ["26.10.0.3 (up to date)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
+    expect(await wait(d, lambda: seen[-1:] == ["26.10.0.4 (up to date)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
     c, b = await web("/jn5169/net")
-    expect(c == 200 and json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.3 (aktuell)", "dbm": 10}, "Zustand des Zigbee-Netzes, Version: " + b.decode())
+    expect(c == 200 and json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.4 (aktuell)", "dbm": 10, "can": 1}, "Zustand des Zigbee-Netzes, Version: " + b.decode())
+    p = by["zigbee_sendeleistung"]
+    expect(await wait(d, lambda: st[p].state == 10 and not st[p].missing_state, 10), "Sendeleistung in Home Assistant: +10 dBm")
+    ha.number_command(p, -5)
+    expect(await wait(d, lambda: st[p].state == -5, 10) and [e[2] for e in d.lines if e[1] == "zigbee"] == ["Neustart", "Sendeleistung -5"], "  auf -5 dBm gestellt, der Chip bekommt es einmal")
+    c, b = await web("/jn5169/reset", b"")
+    await sleep(1)
+    c, b = await web("/jn5169/net")
+    expect(json.loads(b)["dbm"] == -5 and [e[2] for e in d.lines if e[1] == "zigbee"][-2:] == ["Neustart", "Sendeleistung -5"], "  nach dem Neustart des Chips gleich wieder: " + b.decode())
     c, b = await web("/jn5169/info", b"")
     expect(c == 200 and b"0x1000b686" in b and b"00158d0001020304" in b, "Zigbee-Chip im Programmiermodus: " + b.decode())
     body = os.urandom(12000) + b"\xff" * 600 + os.urandom(1000)
@@ -462,10 +470,10 @@ async def part_zigbee():
     f = await d.flash("zigbee-flash")
     expect(bytes(f[:len(body)]) == body and set(f[len(body):]) == {255}, "Inhalt im Zigbee-Chip stimmt")
     expect(not d.find("zigbee", "gestoert"), "keine gestoerte Anfrage")
-    expect(await wait(d, lambda: seen[-2:] == ["not recognised", "26.10.0.3 (up to date)"], 30), f"der Sensor folgt dem Flashen: {seen}")
+    expect(await wait(d, lambda: seen[-2:] == ["not recognised", "26.10.0.4 (up to date)"], 30), f"der Sensor folgt dem Flashen: {seen}")
     await ha.disconnect(force=True)
     c, b = await web("/jn5169/net")
-    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.3 (aktuell)", "dbm": 10}, "Router laeuft wieder")
+    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.4 (aktuell)", "dbm": -5, "can": 1}, "Router laeuft wieder, mit der eingestellten Sendeleistung")
     c, b = await web("/status")
     expect(c == 200, "Weboberflaeche geht")
     return d
@@ -484,7 +492,7 @@ async def part_zigbee_ha():
     PSK = [await set_key()]
     ha, by, st, _ = await session(d, PSK[0], "")
     z, k = by["zigbee_firmware"], by["zigbee_update"]
-    expect(await wait(d, lambda: k in st and st[k].latest_version == "26.10.0.9" and st[k].current_version == "26.10.0.3", 40), f"Home Assistant zeigt das Update: {st[k].current_version} -> {st[k].latest_version}")
+    expect(await wait(d, lambda: k in st and st[k].latest_version == "26.10.0.9" and st[k].current_version == "26.10.0.4", 40), f"Home Assistant zeigt das Update: {st[k].current_version} -> {st[k].latest_version}")
     expect(st[by["zigbee_netz"]].state is True and st[by["zigbee_kanal"]].state == 15, "Sensoren: verbunden, Kanal 15")
     T.ZIGBEE["cuts"] = [15000]
     seen, t = [], clock()
@@ -511,7 +519,7 @@ async def part_zigbee_ha():
     expect(await d.until("start", since=n, sec=20) and await joined(d, n), "danach startet das Gateway neu")
     await ha.disconnect(force=True)
     c, b = await web("/jn5169/net")
-    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.9", "dbm": 10}, "Router laeuft: " + b.decode())
+    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.9", "dbm": 10, "can": 1}, "Router laeuft: " + b.decode())
     zero = E.APIClient(emu.GW, 6053, None, noise_psk=PSK[0])
     await zero.connect(login=True)
     zero.subscribe_states(lambda s: st.__setitem__(s.key, s))
@@ -627,7 +635,7 @@ async def part_github():
     f = await d.flash("zigbee-flash")
     expect(bytes(f[:len(zb)]) == zb[4:] + b"\xff" * 4, f"  richtige Unterschrift: {u['upd'][1]['msg']} ({clock() - t:.1f} s), die Unterschrift selbst kommt nicht in den Chip")
     c, b = await web("/jn5169/net")
-    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.9", "dbm": 10} and not d.find("start", since=n), "  Router laeuft, das Gateway auch: " + b.decode())
+    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.9", "dbm": 10, "can": 1} and not d.find("start", since=n), "  Router laeuft, das Gateway auch: " + b.decode())
     low = [min(e[2]["heap"]) if isinstance(e[2]["heap"], (list, tuple)) else e[2]["heap"] for e in d.lines[n:] if e[1] == "stand" and e[2]["heap"]]
     print("      freier Speicher dabei mindestens", min(low) if low else "?")
     gh.data = github.sign(fw)

@@ -116,6 +116,7 @@ void cfg_load(void)
 	get_str("mqtt_pass", cfg.mqtt_pass, CFG_STR, "");
 	get_str("web_pass", cfg.web_pass, CFG_STR, "");
 	get_str("hostname", cfg.hostname, CFG_HOST, "");
+	get_str("dev_name", cfg.dev_name, CFG_NAME, "");
 	/* only read: very old versions could swap red and blue */
 	cfg.led_order = get_int("led_rgb_ord", 1);
 	/* in very old versions 40 % of "volume" are the 100 % of today */
@@ -157,6 +158,8 @@ void cfg_load(void)
 	cfg.wk_light = cfg_int(get_int("wk_light", 15), 0, WAKE_LIGHT);
 	cfg.wk_snooze = cfg_int(get_int("wk_snooze", 0), 0, WAKE_SNOOZE);
 	cfg.wk_from = get_int("wk_from", 0);
+	cfg.zb_dbm = cfg_int(get_int("zb_dbm", JN_DBM_MAX), JN_DBM_MIN,
+			     JN_DBM_MAX);
 	get_key();
 	if (cfg.mqtt_port <= 0 || cfg.mqtt_port > 65535)
 		cfg.mqtt_port = 1883;
@@ -191,6 +194,7 @@ void cfg_save(void)
 	put("mqtt_pass", cfg.mqtt_pass);
 	put("web_pass", cfg.web_pass);
 	put("hostname", cfg.hostname);
+	put("dev_name", cfg.dev_name);
 	set_int("volume2", cfg.volume);
 	set_int("ha_direct", cfg.ha_direct);
 	set_int("setup_auto", cfg.setup_auto);
@@ -210,6 +214,7 @@ void cfg_save(void)
 	set_int("btn_light", cfg.btn_light);
 	set_int("lux_raw", cfg.lux_raw);
 	set_int("lux_ref", cfg.lux_ref);
+	set_int("zb_dbm", cfg.zb_dbm);
 }
 
 /* An empty value counts as not set. What belongs to the hardware or to the
@@ -224,7 +229,7 @@ void cfg_factory(void)
 		"upd_zb", "btn_stop", "btn_light", "lux_raw", "lux_ref",
 		"api_key", "led", "tz", "night_lx", "upd_git", "ntp", "wk_on",
 		"wk_time", "wk_days", "wk_tone", "wk_vol", "wk_light",
-		"wk_snooze", "wk_from" };
+		"wk_snooze", "wk_from", "zb_dbm", "dev_name" };
 	unsigned i;
 
 	for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
@@ -237,6 +242,12 @@ void cfg_set_volume(int v)
 		return;
 	cfg.volume = v;
 	set_int("volume2", v);
+}
+
+void cfg_set_zb_dbm(int v)
+{
+	cfg.zb_dbm = cfg_int(v, JN_DBM_MIN, JN_DBM_MAX);
+	set_int("zb_dbm", cfg.zb_dbm);
 }
 
 void cfg_set_confirmed(int v)

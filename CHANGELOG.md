@@ -2,6 +2,12 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.6
+
+- **Sendeleistung des Zigbee-Chips einstellbar:** von -32 bis +10 dBm, in der Weboberfläche unter **Zigbee > Sendeleistung** und in Home Assistant mit "Zigbee transmit power", direkt und über MQTT. Von Anfang an bleibt es bei +10 dBm, dem Höchstwert des Chips. Das Gateway merkt sich den Wert und gibt ihn dem Router nach jedem Neustart, nach dem Flashen und nach dem Anlernen wieder
+- **Router-Firmware 26.10.0.4 für den Zigbee-Chip:** Ohne sie lässt sich die Sendeleistung nicht einstellen. Beim Aktualisieren den Haken bei "Zigbee-Netz löschen (EEPROM)" weglassen, dann bleibt der Router angelernt
+- **Eigener Name für das Gateway:** Unter **Einstellungen > Name** gibst du ihm einen, zum Beispiel "Gateway Flur". Er steht oben in der Weboberfläche und im Browser-Tab, und Home Assistant übernimmt ihn für das Gerät. Die Entitäten behalten ihre IDs
+
 ## 0.9.5
 
 - **Besserer Klang auf dem kleinen Lautsprecher:** Ansagen, Musik, eigene Töne und Aufnahmen verlieren den Bass unter 300 Hz, den der Lautsprecher nicht wiedergeben kann und der nur verzerrt. Leises wird bis zu doppelt so laut ausgesteuert, ein Begrenzer hält laute Stellen unter der bisherigen Grenze. Sprache klingt dadurch lauter und klarer, S-Laute bleiben erhalten

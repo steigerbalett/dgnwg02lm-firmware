@@ -53,7 +53,7 @@ enum { K_LIGHT = 1, K_MEDIA, K_TONE, K_SIREN, K_LUX, K_BUTTON, K_RESTART,
 	K_ZIGBEE, K_ZB_NET, K_ZB_CHANNEL, K_ZB_UPDATE,
 	K_WAKE, K_WAKE_TIME, K_WAKE_DAYS, K_WAKE_TONE, K_WAKE_VOL,
 	K_WAKE_LIGHT, K_WAKE_SNOOZE, K_RINGING, K_PLAY, K_LIGHT_SIGNAL,
-	K_WAKE_LATER, K_WAKE_STOP };
+	K_WAKE_LATER, K_WAKE_STOP, K_ZB_POWER };
 
 static struct client {
 	int fd;			/* -1 = free */
@@ -342,11 +342,11 @@ static void list_tones(struct client *c, uint32_t key, const char *id,
 
 static void list_number(struct client *c, uint32_t key, const char *id,
 			const char *name, const char *icon, const char *unit,
-			int max)
+			int min, int max)
 {
 	info(key, id, name);
 	w_str(5, icon);
-	w_float(6, 0);
+	w_float(6, min);
 	w_float(7, max);
 	w_float(8, 1);
 	w_int(10, 1);		/* setting */
@@ -389,11 +389,11 @@ static void list_wake(struct client *c)
 		    "mdi:alarm-off");
 	list_tones(c, K_WAKE_TONE, "weckton", "Alarm sound", 1);
 	list_number(c, K_WAKE_VOL, "wecker_lautstaerke", "Alarm volume",
-		    "mdi:volume-high", "%", 100);
+		    "mdi:volume-high", "%", 0, 100);
 	list_number(c, K_WAKE_LIGHT, "wecklicht", "Wake-up light",
-		    "mdi:weather-sunset-up", "min", WAKE_LIGHT);
+		    "mdi:weather-sunset-up", "min", 0, WAKE_LIGHT);
 	list_number(c, K_WAKE_SNOOZE, "schlummern", "Snooze",
-		    "mdi:alarm-snooze", "min", WAKE_SNOOZE);
+		    "mdi:alarm-snooze", "min", 0, WAKE_SNOOZE);
 }
 
 /* a tone with duration and volume, as siren.turn_on had */
@@ -516,6 +516,9 @@ static void send_list(struct client *c)
 	end(c, M_L_BINARY);
 	list_diag(c, K_ZB_CHANNEL, "zigbee_kanal", "Zigbee channel", "", NULL,
 		  "mdi:zigbee", 0);
+	list_number(c, K_ZB_POWER, "zigbee_sendeleistung",
+		    "Zigbee transmit power", "mdi:antenna", "dBm", JN_DBM_MIN,
+		    JN_DBM_MAX);
 
 	for (i = 0; i < UPD_N; i++) {
 		if (!update_url(i)[0])
@@ -558,19 +561,26 @@ static void send_lux(struct client *c)
 	end(c, M_S_SENSOR);
 }
 
-static void send_number(struct client *c, uint32_t key, float v, int missing)
+/* type M_S_SENSOR or M_S_NUMBER, both are built the same */
+static void send_value(struct client *c, uint32_t key, float v, int missing,
+		       int type)
 {
 	begin();
 	w_fix(1, key);
 	w_float(2, v);
 	if (missing)
 		w_int(3, 1);
-	end(c, M_S_SENSOR);
+	end(c, type);
+}
+
+static void send_number(struct client *c, uint32_t key, float v, int missing)
+{
+	send_value(c, key, v, missing, M_S_SENSOR);
 }
 
 static void send_diag(struct client *c)
 {
-	int rssi = wlan_rssi(), ch, net = jn_joined(&ch);
+	int rssi = wlan_rssi(), ch, net = jn_joined(&ch), dbm;
 	char b[NAME];
 
 	send_number(c, K_RSSI, rssi, !rssi);
@@ -591,6 +601,8 @@ static void send_diag(struct client *c)
 		w_int(3, 1);
 	end(c, M_S_BINARY);
 	send_number(c, K_ZB_CHANNEL, ch, net <= 0);
+	jn_power(&dbm);
+	send_value(c, K_ZB_POWER, dbm, !jn_power_can(), M_S_NUMBER);
 }
 
 static void send_update(struct client *c, int what)
@@ -651,12 +663,8 @@ static void send_wake(struct client *c)
 	send_text(c, K_WAKE_DAYS, english(wake_days(), b, sizeof(b)), M_S_SELECT);
 	send_text(c, K_WAKE_TONE, siren_name(wake_tone(), b, sizeof(b)),
 		  M_S_SELECT);
-	for (i = 0; i < 3; i++) {
-		begin();
-		w_fix(1, num[i].key);
-		w_float(2, num[i].v);
-		end(c, M_S_NUMBER);
-	}
+	for (i = 0; i < 3; i++)
+		send_value(c, num[i].key, num[i].v, 0, M_S_NUMBER);
 }
 
 static void send_states(struct client *c)
@@ -816,7 +824,7 @@ static void cmd_switch(const uint8_t *p, const uint8_t *e)
 		siren_stop();
 }
 
-/* number and time are for the alarm clock */
+/* time and most of the numbers are for the alarm clock */
 static void cmd_number(const uint8_t *p, const uint8_t *e)
 {
 	struct field f;
@@ -829,6 +837,11 @@ static void cmd_number(const uint8_t *p, const uint8_t *e)
 			key = f.v;
 		if (f.no == 2)
 			memcpy(&v, &f.v, 4);
+	}
+	if (key == K_ZB_POWER) {
+		if (v >= JN_DBM_MIN && v <= JN_DBM_MAX)	/* not NaN */
+			jn_power_set((int)(v + 100.5f) - 100);
+		return;
 	}
 	snprintf(s, sizeof(s), "%d", v >= 0 && v <= 100 ? (int)(v + 0.5f) : 0);
 	if (key == K_WAKE_VOL)
@@ -1037,7 +1050,7 @@ static void message(struct client *c, uint32_t type, const uint8_t *p, int n)
 		w_str(6, "DGNWG02LM");
 		w_int(10, 80);	/* link to the web page */
 		w_str(12, DGW_MAKER);
-		w_str(13, "Xiaomi Gateway 2");
+		w_str(13, dev_name());
 		w_int(19, 1);	/* encryption possible */
 		if (!cfg.api_key_set)
 			w_int(26, 1);	/* key can be set with the key 0 */
@@ -1486,6 +1499,14 @@ void ha_tones_changed(void)
 {
 	relist = 1;
 	mqtt_tones_changed();
+}
+
+/* Home Assistant reads the name while it connects */
+void ha_name_changed(void)
+{
+	relist = 1;
+	mdns_changed();
+	mqtt_name_changed();
 }
 
 void button_event(const char *type)

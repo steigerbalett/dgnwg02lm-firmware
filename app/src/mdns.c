@@ -78,7 +78,7 @@ static void txt(const char *s)
 static void build(int id, const uint8_t *q, int qlen, uint32_t ip)
 {
 	uint8_t mac[6] = { 0 };
-	char b[40];
+	char b[60];
 	int at;
 
 	n = 0;
@@ -106,7 +106,8 @@ static void build(int id, const uint8_t *q, int qlen, uint32_t ip)
 	snprintf(b, sizeof(b), "mac=%02x%02x%02x%02x%02x%02x", mac[0], mac[1],
 		 mac[2], mac[3], mac[4], mac[5]);
 	txt(b);
-	txt("friendly_name=Xiaomi Gateway 2");
+	snprintf(b, sizeof(b), "friendly_name=%s", dev_name());
+	txt(b);
 	txt("version=" DGW_VERSION);
 	txt("board=dgnwg02lm");
 	txt("network=wifi");
