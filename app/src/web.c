@@ -440,11 +440,7 @@ static void h_status(int fd)
 		      cfg.warn,
 		      cfg.warn_wlan, cfg.warn_ha, cfg.warn_sec);
 	n += jstr(js + n, sizeof(js) - n, cfg.warn_tone);
-	n += snprintf(js + n, sizeof(js) - n, ",\"upd_git\":%d,\"upd_url\":",
-		      cfg.upd_git);
-	n += jstr(js + n, sizeof(js) - n, cfg.upd_url);
-	n += snprintf(js + n, sizeof(js) - n, ",\"upd_zb\":");
-	n += jstr(js + n, sizeof(js) - n, cfg.upd_zb);
+	n += snprintf(js + n, sizeof(js) - n, ",\"upd_git\":%d", cfg.upd_git);
 	n += snprintf(js + n, sizeof(js) - n, ",\"wk_on\":%d,\"wk_time\":%d,"
 		      "\"wk_days\":%d,\"wk_vol\":%d,\"wk_light\":%d,"
 		      "\"wk_snooze\":%d,\"wk_tone\":", cfg.wk_on, cfg.wk_time,
@@ -533,7 +529,7 @@ static void h_factory(struct req *r)
 
 static void h_config(struct req *r)
 {
-	static char v[CFG_STR], url[CFG_URL], msg[160];
+	static char v[CFG_STR], msg[160];
 	const struct { const char *key; int *to, lo, hi; } num[] = {
 		{ "setup_auto", &cfg.setup_auto, 0, 1 },
 		{ "night", &cfg.night, 0, 1 },
@@ -560,12 +556,8 @@ static void h_config(struct req *r)
 		{ "mqtt_pass", "Das MQTT-Passwort", CFG_STR },
 		{ "web_pass", "Das Web-Passwort", CFG_STR },
 		{ "ntp", "Der Zeitserver", CFG_STR },
-		{ "dev_name", "Der Name", CFG_NAME },
-		{ "upd_url", "Die Adresse der Datei", CFG_URL },
-		{ "upd_zb", "Die Adresse der Zigbee-Datei", CFG_URL } };
-	const struct { const char *key; char *to; } link[UPD_N] = {
-		{ "upd_url", cfg.upd_url }, { "upd_zb", cfg.upd_zb } };
-	int restart = 0, n, relist = 0, had[UPD_N], git = cfg.upd_git;
+		{ "dev_name", "Der Name", CFG_NAME } };
+	int restart = 0, n, relist = 0, git = cfg.upd_git;
 	int renamed = 0, dbm = cfg.zb_dbm;
 	unsigned i;
 
@@ -575,20 +567,12 @@ static void h_config(struct req *r)
 	}
 	/* before anything is taken over */
 	for (i = 0; i < sizeof(text) / sizeof(text[0]); i++)
-		if (form_get((char *)body, text[i].key, url, text[i].max) < -1) {
+		if (form_get((char *)body, text[i].key, v, text[i].max) < -1) {
 			snprintf(msg, sizeof(msg), "%s darf h\303\266ch"
 				 "stens %d Zeichen lang sein (Umlaute z\303\244"
 				 "hlen doppelt) und keine Steuerzeichen enthalten",
 				 text[i].name, text[i].max - 1);
 			send_msg(r->fd, 400, 0, msg);
-			return;
-		}
-	for (i = 0; i < UPD_N; i++)
-		if (!form_get((char *)body, link[i].key, url, sizeof(url)) &&
-		    url[0] && strncmp(url, "http://", 7) &&
-		    strncmp(url, "https://", 8)) {
-			send_msg(r->fd, 400, 0, "Die Adresse beginnt nicht mit "
-				 "http:// oder https://");
 			return;
 		}
 	n = form_get((char *)body, "hostname", v, sizeof(v));
@@ -618,8 +602,6 @@ static void h_config(struct req *r)
 			 "250 und 4000 liegt");
 		return;
 	}
-	for (i = 0; i < UPD_N; i++)
-		had[i] = update_url(i)[0] != 0;
 #define FORM_STR(key, field)						\
 	do {								\
 		if (!form_get((char *)body, key, v, sizeof(v)) &&	\
@@ -676,15 +658,9 @@ static void h_config(struct req *r)
 		strcpy(cfg.ntp, v);
 		clock_server();
 	}
-	for (i = 0; i < UPD_N; i++) {
-		if (form_get((char *)body, link[i].key, url, sizeof(url)))
-			strcpy(url, link[i].to);
-		if (strcmp(url, link[i].to) ||
-		    (!url[0] && git != cfg.upd_git)) {
-			strcpy(link[i].to, url);
-			update_changed(i);
-		}
-		relist |= had[i] != (update_url(i)[0] != 0);
+	for (i = 0; i < UPD_N && git != cfg.upd_git; i++) {
+		update_changed(i);
+		relist = update_repo()[0] != 0;
 	}
 	if (!form_get((char *)body, "dev_name", v, CFG_NAME) &&
 	    strcmp(v, cfg.dev_name)) {
@@ -747,12 +723,15 @@ static void h_net(int fd)
 {
 	int ch, n, dbm;
 	const char *net = jn_net(&ch);
+	int quiet = strcmp(net, "joined") ? -1 : jn_quiet();
 
 	n = snprintf(js, sizeof(js), "{\"net\":\"%s\",\"ch\":%d,\"ver\":\"%s\"",
 		     net, ch, jn_version_text());
 	if (jn_power(&dbm) && strcmp(net, "none") && strcmp(net, "busy"))
 		n += snprintf(js + n, sizeof(js) - n, ",\"dbm\":%d,\"can\":%d",
 			      dbm, jn_power_can());
+	if (quiet >= 0)
+		n += snprintf(js + n, sizeof(js) - n, ",\"quiet\":%d", quiet);
 	n += snprintf(js + n, sizeof(js) - n, "}");
 	send_resp(fd, 200, "application/json", js, n);
 }

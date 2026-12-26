@@ -1,5 +1,4 @@
-"""Gemeinsames der Tests im Emulator: Ergebnisse, dazu ein Web-Server wie Home Assistant, mit einem Ton und der
-Zigbee-Firmware"""
+"""Gemeinsames der Tests im Emulator: Ergebnisse, dazu ein Web-Server wie Home Assistant, mit einem Ton"""
 import http.server, io, math, ssl, struct, subprocess, tempfile, threading, wave
 
 IP, FAILS = "127.0.0.1", []
@@ -22,9 +21,6 @@ def tone(sec=2):
     return b.getvalue()
 
 
-ZIGBEE = {"data": b"", "cuts": []}     # cuts: nach so vielen Bytes reisst die Verbindung ab
-
-
 class Web(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -32,16 +28,6 @@ class Web(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path == "/zigbee.bin":
-            d, cut = ZIGBEE["data"], ZIGBEE["cuts"].pop(0) if ZIGBEE["cuts"] else 0
-            self.send_response(200), self.send_header("Content-Length", str(len(d))), self.end_headers()
-            try:
-                self.wfile.write(d[:cut or len(d)])
-            except OSError:
-                self.close_connection = True
-            if cut:
-                self.connection.close()
-            return
         d = tone(0.2 if self.path == "/kurz" else 2)
         self.send_response(200), self.send_header("Transfer-Encoding", "chunked"), self.end_headers()
         for i in range(0, len(d), 3000):

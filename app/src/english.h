@@ -1,5 +1,5 @@
 /* erzeugt von tools/make_page.py aus app/web/, nicht von Hand aendern */
-#define TEXTS 143
+#define TEXTS 142
 #define VALUES 5
 static const char *const texts[TEXTS][2] = {
 { "Gerade wird ein Update installiert",
@@ -113,13 +113,11 @@ static const char *const texts[TEXTS][2] = {
 { "Die Unterschrift der Firmware ist falsch",
   "The signature of the firmware is wrong" },
 { "noch nicht gesucht",
-  "not looked yet" },
+  "not checked yet" },
 { "GitHub nennt keine Version",
   "GitHub does not name a version" },
 { "Der Server nennt die Dateigr\303\266\303\237e nicht",
   "The server does not tell the size of the file" },
-{ "Die Datei ist keine Firmware f\303\274r das DGNWG02LM",
-  "The file is not a firmware for the DGNWG02LM" },
 { "Die Datei ist keine Router-Firmware ab Version 26.10.0.2",
   "The file is not a router firmware from version 26.10.0.2 on" },
 { "Die Datei von GitHub ist nicht neuer",

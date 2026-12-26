@@ -596,7 +596,7 @@ static void send_diag(struct client *c)
 	end(c, M_S_TEXT);
 	begin();
 	w_fix(1, K_ZB_NET);
-	w_int(2, net > 0);
+	w_int(2, net > 0 && jn_quiet() <= 0);
 	if (net < 0)
 		w_int(3, 1);
 	end(c, M_S_BINARY);
@@ -1078,7 +1078,6 @@ static void message(struct client *c, uint32_t type, const uint8_t *p, int n)
 		return;
 	case M_SUBSCRIBE:
 		c->subscribed = 1;
-		update_peer(c->peer);
 		send_states(c);
 		send_lux(c);
 		send_diag(c);

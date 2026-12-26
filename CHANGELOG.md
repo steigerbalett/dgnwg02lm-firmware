@@ -2,6 +2,14 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.7
+
+- **Router bleibt in Zigbee2MQTT online:** Zigbee2MQTT hält einen Router für offline, wenn es 10 Minuten nichts von ihm hört und er dann auch auf eine Nachfrage nicht antwortet. Die Router-Firmware 26.10.0.5 meldet sich deshalb alle 4 Minuten beim Koordinator. Antwortet der eine halbe Stunde lang nicht mehr, startet der Zigbee-Chip neu und behält dabei sein Netz. Außerdem ist eine Warteschlange größer: Lief sie über, konnte der Router auf Dauer verstummen, obwohl er weiter verbunden war
+- **Anzeige, ob der Koordinator antwortet:** "Verbunden" hieß bisher nur, dass der Router einmal angelernt wurde. Ab Router-Firmware 26.10.0.5 zeigt die Weboberfläche unter **Zigbee**, ob der Koordinator antwortet und wenn nicht, seit wie vielen Minuten. "Zigbee network" in Home Assistant geht dann auf "getrennt"
+- **Klang nach einer Aufnahme abgestimmt:** Der Lautsprecher betont die Töne um 900 Hz und ist über 2 kHz zu leise. Beides wird jetzt ausgeglichen, Sprache wird dadurch deutlicher. Der Bass fällt schon unter 360 Hz weg statt unter 300 Hz, denn dort ist der Lautsprecher leise und verzerrt
+- **Keine Updates mehr von einer eigenen Adresse:** Updates kommen von GitHub oder als Datei im Browser. Die Felder für eigene Adressen, zum Beispiel im Ordner `www` von Home Assistant, sind weg. Eine dort eingetragene Adresse hat keine Wirkung mehr. Wer die Suche auf GitHub abgeschaltet hatte, schaltet sie unter **System > Nach Updates suchen** wieder ein
+- **Englische Weboberfläche:** "Check for updates" und "Check now" statt "Look for updates" und "Look now"
+
 ## 0.9.6
 
 - **Sendeleistung des Zigbee-Chips einstellbar:** von -32 bis +10 dBm, in der Weboberfläche unter **Zigbee > Sendeleistung** und in Home Assistant mit "Zigbee transmit power", direkt und über MQTT. Von Anfang an bleibt es bei +10 dBm, dem Höchstwert des Chips. Das Gateway merkt sich den Wert und gibt ihn dem Router nach jedem Neustart, nach dem Flashen und nach dem Anlernen wieder

@@ -78,8 +78,6 @@ struct dgw_cfg {
 	char hostname[CFG_HOST];	/* "" = with the MAC address */
 	char dev_name[CFG_NAME];	/* "" = DGW_PRODUCT */
 	int upd_git;		/* looks for updates on GitHub */
-	char upd_url[CFG_URL];	/* or there, for example in HA */
-	char upd_zb[CFG_URL];	/* the same for the Zigbee chip */
 	int btn_stop;		/* the button ends a running siren */
 	int btn_light;		/* a short press switches the light */
 	int lux_raw, lux_ref;	/* this raw value is so many lux, 0 = curve */
@@ -345,6 +343,8 @@ const char *jn_net(int *channel);
 const char *jn_version(void);		/* "" = not known */
 const char *jn_version_text(void);	/* for people */
 int jn_joined(int *channel);
+/* minutes the coordinator has not answered, 0 = it does, -1 = not known */
+int jn_quiet(void);
 #define JN_DBM_MIN -32
 #define JN_DBM_MAX 10
 int jn_power(int *dbm);		/* transmit power, 0 = not known */
@@ -353,7 +353,7 @@ void jn_power_set(int dbm);	/* stores it and tells the chip soon */
 int jn_empty(void);
 unsigned jn_changes(void);
 void jn_poll(void);
-#define JN_NEWEST "26.10.0.4"	/* the newest one, see zigbee/ */
+#define JN_NEWEST "26.10.0.5"	/* the newest one, see zigbee/ */
 #define ZB_FILE "LumiRouter-DGNWG02LM.bin"	/* its name in the releases */
 extern volatile int jn_busy;
 
@@ -378,7 +378,7 @@ void stream_init(void);
 void stream_play(const char *url, int announce, uint32_t peer);
 void stream_stop(void);
 enum { STREAM_LOOK = 1, STREAM_INSTALL, STREAM_WHERE };
-void stream_update(const char *url, int what, uint32_t peer);
+void stream_update(const char *url, int what);
 int stream_state(void);
 const char *stream_last(void);	/* result of the last one as text */
 int stream_diag(char *o, int ol);
@@ -421,7 +421,6 @@ int night_percent(int percent);	/* 100 while it is not dark */
 
 /* ---- update.c ---- */
 void update_step(uint32_t now);
-void update_peer(uint32_t ip);	/* address of Home Assistant */
 enum { UPD_GW, UPD_ZIGBEE, UPD_N };	/* what: this chip or the other one */
 const char *update_url(int what);	/* "" = does not look for updates */
 const char *update_repo(void);	/* on GitHub, "" = not in this firmware */

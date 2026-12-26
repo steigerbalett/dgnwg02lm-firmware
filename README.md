@@ -24,8 +24,8 @@ Der LED-Ring wird zur Lampe, der Lautsprecher zur Sirene und spricht Ansagen, de
 - **Home Assistant:** direkt über das Protokoll von ESPHome (verschlüsselt) oder über MQTT mit Discovery
 - **Weboberfläche:** auf Deutsch und Englisch, mit Licht, Ton, Wecker, Zigbee, Einstellungen, Updates, Passwortschutz, Sicherung der Einstellungen und Werkseinstellungen
 - **WLAN:** Einrichtungs-WLAN mit Captive Portal, öffnet sich auch, wenn das eigene WLAN länger fehlt. Hostname und Name des Geräts einstellbar
-- **Updates:** Das Gateway findet neue Releases auf GitHub selbst, für sich und für den Zigbee-Chip, und installiert sie auf Wunsch, mit geprüfter Signatur. Außerdem im Browser oder von einer eigenen Adresse. Zwei Bänke, Prüfung vor dem Umschalten, automatischer Rückfall auf die vorige Firmware
-- **Zigbee:** Der JN5169 lässt sich über die Weboberfläche flashen und anlernen. Seine Router-Firmware liegt fertig in jedem Release, die Sendeleistung ist einstellbar
+- **Updates:** Das Gateway findet neue Releases auf GitHub selbst, für sich und für den Zigbee-Chip, und installiert sie auf Wunsch, mit geprüfter Signatur. Außerdem als Datei im Browser. Zwei Bänke, Prüfung vor dem Umschalten, automatischer Rückfall auf die vorige Firmware
+- **Zigbee:** Der JN5169 lässt sich über die Weboberfläche flashen und anlernen. Seine Router-Firmware liegt fertig in jedem Release, die Sendeleistung ist einstellbar. Der Router meldet sich regelmäßig beim Koordinator, die Weboberfläche zeigt, ob der antwortet
 - **Optional, zuerst aus:** Nachtmodus nach Helligkeit, Warnung bei Ausfall von WLAN oder Home Assistant
 - **Initial-Version:** nur WLAN-Einrichtung und Update, für das erste Flashen per SWD
 
@@ -48,7 +48,7 @@ Der LED-Ring wird zur Lampe, der Lautsprecher zur Sirene und spricht Ansagen, de
 | Reminder | `reminder` | Erinnerung | einmal |
 | Confirmation | `ok` | Bestätigung | einmal |
 
-Der Lautsprecher ist klein: Ansagen, Musik, Aufnahmen und eigene Töne werden dafür angepasst, der Bass unter 300 Hz fällt weg und leise Stellen werden lauter (`app/src/speaker.c`).
+Der Lautsprecher ist klein: Ansagen, Musik, Aufnahmen und eigene Töne werden dafür angepasst, der Bass unter 360 Hz fällt weg, der Klang wird ausgeglichen und leise Stellen werden lauter (`app/src/speaker.c`).
 
 Eigene Töne erscheinen unter ihrem Namen in derselben Liste und spielen ohne Dauer einmal. Ohne Browser: `POST /tone?name=...` mit Rohdaten (22050 Hz, mono, 16 Bit, Little Endian) und dem Header `X-DGW: 1`.
 
@@ -132,7 +132,7 @@ python3 tests/test_docs.py
 
 - Setze ein Web-Passwort mit mindestens 8 Zeichen. Es schützt die Weboberfläche und das Einrichtungs-WLAN. Ohne gilt dort `gateway2setup`, und das steht hier.
 - Weboberfläche und MQTT sind nicht verschlüsselt.
-- Firmware von GitHub spielt das Gateway nur ein, wenn sie mit dem Schlüssel des Projekts signiert und neuer als die vorhandene ist, auch auf dem Zigbee-Chip. Vorher startet nichts aus der anderen Bank, und der Zigbee-Chip bleibt, wie er ist. Dateien aus dem Browser und von einer eigenen Adresse prüft es nicht auf eine Signatur.
+- Firmware von GitHub spielt das Gateway nur ein, wenn sie mit dem Schlüssel des Projekts signiert und neuer als die vorhandene ist, auch auf dem Zigbee-Chip. Vorher startet nichts aus der anderen Bank, und der Zigbee-Chip bleibt, wie er ist. Dateien aus dem Browser prüft es nicht auf eine Signatur.
 - Das Gateway gehört ins Heimnetz, nicht ins Internet.
 
 ## Flash-Aufteilung
@@ -151,7 +151,7 @@ python3 tests/test_docs.py
 
 Das Vergrößern macht `app/src/layout.c` vor dem Einspielen. Ein eigener Ton auf dem ersten Platz zieht dabei auf einen freien um.
 
-Einstellungen liegen im psm unter dem Modul `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, upd_url, upd_zb, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz, ntp, wk_on, wk_time, wk_days, wk_tone, wk_vol, wk_light, wk_snooze, wk_from, zb_dbm, dev_name). Die WLAN-Daten stehen im Modul `network`.
+Einstellungen liegen im psm unter dem Modul `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz, ntp, wk_on, wk_time, wk_days, wk_tone, wk_vol, wk_light, wk_snooze, wk_from, zb_dbm, dev_name). Die WLAN-Daten stehen im Modul `network`.
 
 ## Lizenz und Quelle
 

@@ -1,0 +1,421 @@
+From 3897dd359243c6e23e06c36bdbc920ec26b4294a Mon Sep 17 00:00:00 2001
+From: steigerbalett <steigerbalett@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 10:15:08 +0000
+Subject: [PATCH] Report to the coordinator every 4 minutes
+
+Zigbee2MQTT marks a router as offline when it has not heard of it for 10
+minutes and a ping is not answered either. The configured report of the device
+temperature comes once an hour at most when the temperature does not change, so
+that depends on the ping alone.
+
+The router now reports its device temperature to the coordinator every 4
+minutes and counts how many of these reports in a row have not been
+acknowledged. The network state on the serial line names the number: "Network:
+joined 15, +10 dBm, ack 00". Until now "joined" only meant that the router has
+once joined, not that the two can hear each other. When the coordinator has
+answered before and stays silent for half an hour, the router restarts. It
+keeps its network, its bindings and its children.
+
+The queue between the stack and the BDB held 3 events only. When it was full,
+the callback of the SDK dropped the event, and the buffer (APDU) of an incoming
+message was lost for good. After ten of them the ZCL cannot receive or answer
+anything any more, while the router still routes for others. The queue now has
+more places than there are APDUs.
+---
+ README.md             |   6 ++
+ makefile              |   3 +-
+ src/app_heartbeat.c   | 142 ++++++++++++++++++++++++++++++++++++++++++
+ src/app_heartbeat.h   |  18 ++++++
+ src/app_main.c        |  11 +++-
+ src/app_main.h        |   3 +-
+ src/app_router_node.c |  34 +++++++++-
+ src/app_router_node.h |   1 +
+ src/app_zcl_task.c    |   4 ++
+ 9 files changed, 217 insertions(+), 5 deletions(-)
+ create mode 100644 src/app_heartbeat.c
+ create mode 100644 src/app_heartbeat.h
+
+diff --git a/README.md b/README.md
+index fdbff5f..6a3c008 100644
+--- a/README.md
++++ b/README.md
+@@ -63,6 +63,12 @@ Go to `LuCI -> System -> Zigbee Tools` and click the `Soft reset` button.
+ jntool soft_reset
+ ```
+ 
++## Connection to the coordinator
++
++The router reports its device temperature to the coordinator every 4 minutes, so that Zigbee2MQTT does not mark it as offline in quiet hours. When the coordinator has answered before and then stays silent for half an hour, the router restarts. It keeps its network and its children.
++
++On the serial line the command `0x0009` tells how many of these reports in a row have not been acknowledged, for example `Network: joined 15, +10 dBm, ack 00`.
++
+ ## Building firmware
+ 
+ Use GitHub Codespaces or VS Code Dev Containers for a preconfigured environment,
+diff --git a/makefile b/makefile
+index fcc0ac2..a788cf6 100644
+--- a/makefile
++++ b/makefile
+@@ -16,7 +16,7 @@ SERIAL_COMMANDS ?= 1
+ CFLAGS += -DSERIAL_COMMANDS=$(SERIAL_COMMANDS)
+ 
+ # Application version
+-VERSION_STRING ?= 26.10.0.4
++VERSION_STRING ?= 26.10.0.5
+ CFLAGS         += -DVERSION_STRING=\"$(VERSION_STRING)\"
+ 
+ # Application build date
+@@ -125,6 +125,7 @@ APPSRC += app_green_power.c
+ APPSRC += app_reporting.c
+ APPSRC += app_serial_commands.c
+ APPSRC += app_device_temperature.c
++APPSRC += app_heartbeat.c
+ APPSRC += app_uart.c
+ APP_ZPSCFG = app.zpscfg
+ 
+diff --git a/src/app_heartbeat.c b/src/app_heartbeat.c
+new file mode 100644
+index 0000000..c7745da
+--- /dev/null
++++ b/src/app_heartbeat.c
+@@ -0,0 +1,142 @@
++/**
++ * @file  app_heartbeat.c
++ * @brief Regular sign of life to the coordinator
++ * @details The node state only tells that the router has once joined a network.
++ * It does not change when the router and the coordinator cannot hear each other
++ * any more. Zigbee2MQTT asks a router it has not heard of for 10 minutes and
++ * marks it as offline when there is no answer. So the router reports its device
++ * temperature to the coordinator every 4 minutes, in addition to the configured
++ * reports, and counts how often that has not been acknowledged. When the
++ * coordinator has answered before and stays silent for half an hour, the router
++ * restarts: that brings back lost routes and message buffers and keeps the
++ * network, the bindings and the children.
++ */
++
++#include <jendefs.h>
++
++/* Generated */
++#include "pdum_gen.h"
++#include "zps_gen.h"
++
++/* Application */
++#include "app_heartbeat.h"
++#include "app_main.h"
++#include "app_router_node.h"
++#include "app_zcl_task.h"
++
++/* SDK JN-SW-4170 */
++#include "AppHardwareApi.h"
++#include "DeviceTemperatureConfiguration.h"
++#include "ZTimer.h"
++#include "dbg.h"
++#include "pdum_apl.h"
++#include "zcl.h"
++
++#ifndef TRACE_HEARTBEAT
++#define TRACE_HEARTBEAT FALSE
++#endif
++
++#define HEARTBEAT_FIRST_TIME ZTIMER_TIME_SEC(10)
++#define HEARTBEAT_TIME       ZTIMER_TIME_SEC(240)
++
++/* 32 minutes without an answer */
++#define HEARTBEAT_MISSED_MAX 8U
++
++#define COORDINATOR_ADDRESS  0x0000U
++#define COORDINATOR_ENDPOINT 1U
++
++PRIVATE void APP_vSendHeartbeat(void);
++
++PRIVATE uint8 u8Missed;
++PRIVATE bool_t bWaiting = FALSE;
++PRIVATE bool_t bAnswered = FALSE;
++
++/**
++ * @brief Starts the heartbeat timer
++ */
++PUBLIC void APP_vHeartbeatInit(void)
++{
++    ZTIMER_eStart(u8TimerHeartbeat, HEARTBEAT_FIRST_TIME);
++}
++
++/**
++ * @brief Callback for the heartbeat timer
++ */
++PUBLIC void APP_cbTimerHeartbeat(void *pvParam)
++{
++    (void)pvParam;
++
++    if (!APP_bIsJoined()) {
++        u8Missed = 0U;
++        bWaiting = FALSE;
++        bAnswered = FALSE;
++        ZTIMER_eStart(u8TimerHeartbeat, HEARTBEAT_FIRST_TIME);
++        return;
++    }
++
++    if (bWaiting && (u8Missed < HEARTBEAT_MISSED_MAX)) {
++        u8Missed++;
++        DBG_vPrintf(TRACE_HEARTBEAT, "Heartbeat: No answer, missed=%d\n", u8Missed);
++    }
++
++    /* Only once the coordinator has answered since the start: when it is
++     * switched off, one restart is enough. */
++    if (bAnswered && (u8Missed >= HEARTBEAT_MISSED_MAX)) {
++        DBG_vPrintf(TRACE_HEARTBEAT, "Heartbeat: Restart\n");
++        vAHI_SwReset();
++    }
++
++    bWaiting = TRUE;
++    APP_vSendHeartbeat();
++    ZTIMER_eStart(u8TimerHeartbeat, HEARTBEAT_TIME);
++}
++
++/**
++ * @brief Notes that the coordinator has acknowledged a message of this router
++ */
++PUBLIC void APP_vHeartbeatAnswered(void)
++{
++    u8Missed = 0U;
++    bWaiting = FALSE;
++    bAnswered = TRUE;
++}
++
++/**
++ * @brief Returns the number of heartbeats in a row without an answer, or
++ * HEARTBEAT_NO_ANSWER_YET when it is too early to tell.
++ */
++PUBLIC uint8 APP_u8GetMissedHeartbeats(void)
++{
++    return (!bAnswered && (u8Missed == 0U)) ? HEARTBEAT_NO_ANSWER_YET : u8Missed;
++}
++
++/**
++ * @brief Reports the device temperature to the coordinator
++ */
++PRIVATE void APP_vSendHeartbeat(void)
++{
++    tsZCL_Address sAddress = {.eAddressMode = E_ZCL_AM_SHORT,
++                              .uAddress.u16DestinationAddress = COORDINATOR_ADDRESS};
++    PDUM_thAPduInstance hAPduInst = PDUM_hAPduAllocateAPduInstance(apduZCL);
++
++    if (hAPduInst == PDUM_INVALID_HANDLE) {
++        /* Counts as missed at the next heartbeat. */
++        DBG_vPrintf(TRACE_HEARTBEAT, "Heartbeat: No message buffer\n");
++        return;
++    }
++
++    teZCL_Status eStatus = eZCL_ReportAttribute(&sAddress,
++                                                GENERAL_CLUSTER_ID_DEVICE_TEMPERATURE_CONFIGURATION,
++                                                E_CLD_DEVTEMPCFG_ATTR_ID_CURRENT_TEMPERATURE,
++                                                LUMIROUTER_APPLICATION_ENDPOINT,
++                                                COORDINATOR_ENDPOINT,
++                                                hAPduInst);
++    if (eStatus != E_ZCL_SUCCESS) {
++        DBG_vPrintf(TRACE_HEARTBEAT, "Heartbeat: Error status=%x\n", eStatus);
++
++        /* The ZCL has already released the buffer when only sending has failed. */
++        if (eStatus != E_ZCL_ERR_ZTRANSMIT_FAIL) {
++            PDUM_eAPduFreeAPduInstance(hAPduInst);
++        }
++    }
++}
+diff --git a/src/app_heartbeat.h b/src/app_heartbeat.h
+new file mode 100644
+index 0000000..12811b5
+--- /dev/null
++++ b/src/app_heartbeat.h
+@@ -0,0 +1,18 @@
++/**
++ * @file  app_heartbeat.h
++ * @brief Regular sign of life to the coordinator
++ */
++
++#ifndef APP_HEARTBEAT_H
++#define APP_HEARTBEAT_H
++
++#include <jendefs.h>
++
++#define HEARTBEAT_NO_ANSWER_YET 0xFFU
++
++PUBLIC void APP_vHeartbeatInit(void);
++PUBLIC void APP_cbTimerHeartbeat(void *pvParam);
++PUBLIC void APP_vHeartbeatAnswered(void);
++PUBLIC uint8 APP_u8GetMissedHeartbeats(void);
++
++#endif /* APP_HEARTBEAT_H */
+diff --git a/src/app_main.c b/src/app_main.c
+index 32d2c39..19dc65f 100644
+--- a/src/app_main.c
++++ b/src/app_main.c
+@@ -8,6 +8,7 @@
+ /* Application */
+ #include "app_device_temperature.h"
+ #include "app_green_power.h"
++#include "app_heartbeat.h"
+ #include "app_main.h"
+ #include "app_router_node.h"
+ #include "app_serial_commands.h"
+@@ -23,8 +24,12 @@
+ #include "pwrm.h"
+ #include "zps_apl_af.h"
+ 
+-#define APP_ZTIMER_STORAGE   4
+-#define BDB_QUEUE_SIZE       3
++#define APP_ZTIMER_STORAGE   5
++/* The BDB drops an event when this queue is full. With an incoming message the
++ * buffer (APDU) it came in is then lost for good, after ten of them the router
++ * does not answer any more although it still routes for others. More than all
++ * 19 APDUs of app.zpscfg fit in here. */
++#define BDB_QUEUE_SIZE       24
+ #define TIMER_QUEUE_SIZE     8
+ #define MLME_QUEUE_SIZE      10
+ #define MCPS_QUEUE_SIZE      24
+@@ -35,6 +40,7 @@ PUBLIC uint8 u8TimerTick;
+ PUBLIC uint8 u8TimerNetworkRetry;
+ PUBLIC uint8 u8TimerDeviceTemperature;
+ PUBLIC uint8 u8TimerGreenPowerTick;
++PUBLIC uint8 u8TimerHeartbeat;
+ PUBLIC tszQueue APP_msgBdbEvents;
+ PUBLIC tszQueue APP_msgSerialRx;
+ 
+@@ -102,6 +108,7 @@ PUBLIC void APP_vInitResources(void)
+     ZTIMER_eOpen(&u8TimerNetworkRetry, APP_cbTimerNetworkRetry, NULL, ZTIMER_FLAG_PREVENT_SLEEP);
+     ZTIMER_eOpen(&u8TimerDeviceTemperature, APP_cbTimerDeviceTemperatureUpdate, NULL, ZTIMER_FLAG_PREVENT_SLEEP);
+     ZTIMER_eOpen(&u8TimerGreenPowerTick, APP_cbTimerGreenPowerTick, NULL, ZTIMER_FLAG_PREVENT_SLEEP);
++    ZTIMER_eOpen(&u8TimerHeartbeat, APP_cbTimerHeartbeat, NULL, ZTIMER_FLAG_PREVENT_SLEEP);
+ 
+     /* Create all the queues */
+     ZQ_vQueueCreate(&APP_msgBdbEvents, BDB_QUEUE_SIZE, sizeof(BDB_tsZpsAfEvent), (uint8 *)asBdbEvent);
+diff --git a/src/app_main.h b/src/app_main.h
+index bdeafc4..49848b6 100644
+--- a/src/app_main.h
++++ b/src/app_main.h
+@@ -14,7 +14,8 @@
+ extern PUBLIC uint8 u8TimerTick;
+ extern PUBLIC uint8 u8TimerNetworkRetry;
+ extern PUBLIC uint8 u8TimerDeviceTemperature;
+-extern PUBLIC uint8 u8TimerGreenPowerTick;
++extern PUBLIC uint8 u8TimerGreenPowerTick;
++extern PUBLIC uint8 u8TimerHeartbeat;
+ extern PUBLIC tszQueue APP_msgBdbEvents;
+ extern PUBLIC tszQueue zps_TimeEvents;
+ extern PUBLIC tszQueue zps_msgMlmeDcfmInd;
+diff --git a/src/app_router_node.c b/src/app_router_node.c
+index 1a80778..e59f1ae 100644
+--- a/src/app_router_node.c
++++ b/src/app_router_node.c
+@@ -12,6 +12,7 @@
+ #include "PDM_IDs.h"
+ #include "app_device_temperature.h"
+ #include "app_green_power.h"
++#include "app_heartbeat.h"
+ #include "app_main.h"
+ #include "app_pdm.h"
+ #include "app_reporting.h"
+@@ -116,6 +117,9 @@ PUBLIC void APP_vInitialiseRouter(void)
+     /* Initialise the device temperature sensor. */
+     APP_vDeviceTemperatureInit();
+ 
++    /* Start the regular sign of life to the coordinator. */
++    APP_vHeartbeatInit();
++
+     /* Restore reporting configuration or load defaults. */
+     if (!APP_bRestoreReports()) {
+         APP_vLoadDefaultReports();
+@@ -222,15 +226,26 @@ PUBLIC void APP_cbTimerNetworkRetry(void *pvParam)
+     }
+ }
+ 
++/**
++ * @brief Tells whether the router belongs to a network.
++ */
++PUBLIC bool_t APP_bIsJoined(void)
++{
++    return eNodeState == E_NODE_JOINED;
++}
++
+ /**
+  * @brief Describes the network state as text for the serial command.
++ * @details "ack" is the number of heartbeats in a row the coordinator has not
++ * acknowledged, "--" until the first one is decided.
+  */
+ PUBLIC const char *APP_pcGetNetworkState(void)
+ {
+-    static char acJoined[] = "Network: joined 00, +00 dBm";
++    static char acJoined[] = "Network: joined 00, +00 dBm, ack --";
+     static char acRejoining[] = "Network: rejoining, +00 dBm";
+     static char acSearching[] = "Network: searching, +00 dBm";
+     uint8 u8Channel;
++    uint8 u8Missed;
+ 
+     switch (eNodeState) {
+     case E_NODE_JOINED:
+@@ -238,6 +253,15 @@ PUBLIC const char *APP_pcGetNetworkState(void)
+         acJoined[16] = (char)('0' + ((u8Channel / 10U) % 10U));
+         acJoined[17] = (char)('0' + (u8Channel % 10U));
+         APP_vFormatTxPower(&acJoined[20]);
++        u8Missed = APP_u8GetMissedHeartbeats();
++        if (u8Missed == HEARTBEAT_NO_ANSWER_YET) {
++            acJoined[33] = '-';
++            acJoined[34] = '-';
++        }
++        else {
++            acJoined[33] = (char)('0' + ((u8Missed / 10U) % 10U));
++            acJoined[34] = (char)('0' + (u8Missed % 10U));
++        }
+         return acJoined;
+ 
+     case E_NODE_REJOIN_REQUIRED:
+@@ -391,6 +415,14 @@ PRIVATE void APP_vHandleAfEvents(BDB_tsZpsAfEvent *psZpsAfEvent)
+ {
+     ZPS_tsAfEvent *psAfEvent = &psZpsAfEvent->sStackEvent;
+ 
++    /* The coordinator (address 0) has acknowledged a report. */
++    if ((psAfEvent->eType == ZPS_EVENT_APS_DATA_ACK) &&
++        (psZpsAfEvent->u8EndPoint == LUMIROUTER_APPLICATION_ENDPOINT) &&
++        (psAfEvent->uEvent.sApsDataAckEvent.u16DstAddr == 0x0000U) &&
++        (psAfEvent->uEvent.sApsDataAckEvent.u8Status == ZPS_E_SUCCESS)) {
++        APP_vHeartbeatAnswered();
++    }
++
+     if ((psZpsAfEvent->u8EndPoint == LUMIROUTER_APPLICATION_ENDPOINT) ||
+         (psZpsAfEvent->u8EndPoint == LUMIROUTER_GREENPOWERPROXY_ENDPOINT) ||
+         (psAfEvent->eType == ZPS_EVENT_APS_ZGP_DATA_CONFIRM)) {
+diff --git a/src/app_router_node.h b/src/app_router_node.h
+index fd8ff9b..09e8180 100644
+--- a/src/app_router_node.h
++++ b/src/app_router_node.h
+@@ -13,5 +13,6 @@ PUBLIC void APP_cbTimerNetworkRetry(void *pvParam);
+ PUBLIC const char *APP_pcGetNetworkState(void);
+ PUBLIC const char *APP_pcGetTxPower(void);
+ PUBLIC void APP_vChangeTxPower(int8 i8Dbm);
++PUBLIC bool_t APP_bIsJoined(void);
+ 
+ #endif /* APP_ROUTER_NODE_H */
+diff --git a/src/app_zcl_task.c b/src/app_zcl_task.c
+index 2cdf91d..f6e5461 100644
+--- a/src/app_zcl_task.c
++++ b/src/app_zcl_task.c
+@@ -12,6 +12,7 @@
+ 
+ /* Application */
+ #include "app_green_power.h"
++#include "app_heartbeat.h"
+ #include "app_main.h"
+ #include "app_reporting.h"
+ #include "app_zcl_task.h"
+@@ -191,6 +192,9 @@ PRIVATE void APP_ZCL_cbEndpointCallback(tsZCL_CallBackEvent *psEvent)
+                     "ZCL Endpoint Callback: Default response command=%02x status=%02x\n",
+                     psEvent->uMessage.sDefaultResponse.u8CommandId,
+                     psEvent->uMessage.sDefaultResponse.u8StatusCode);
++        if (psEvent->uMessage.sDefaultResponse.u8CommandId == E_ZCL_REPORT_ATTRIBUTES) {
++            APP_vHeartbeatAnswered();
++        }
+         break;
+ 
+     case E_ZCL_CBET_ERROR:
+-- 
+2.43.0
+

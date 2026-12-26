@@ -26,8 +26,8 @@ The source code, its comments and the output of the scripts are in German.
 - **Home Assistant:** directly over the protocol of ESPHome (encrypted) or over MQTT with discovery
 - **Web interface:** in German and English, with light, sound, alarm clock, Zigbee, settings, updates, password protection, backup of the settings and factory settings
 - **Wi-Fi:** setup Wi-Fi with captive portal, which also opens when your own Wi-Fi is gone for a longer time. The hostname and the name of the device can be changed
-- **Updates:** The gateway finds new releases on GitHub by itself, for itself and for the Zigbee chip, and installs them when you tell it to, with a checked signature. Also in the browser or from an address of your own. Two banks, a check before switching, automatic fallback to the previous firmware
-- **Zigbee:** The JN5169 can be flashed and paired in the web interface. Its router firmware is ready-made in every release, the transmit power can be set
+- **Updates:** The gateway finds new releases on GitHub by itself, for itself and for the Zigbee chip, and installs them when you tell it to, with a checked signature. Also as a file in the browser. Two banks, a check before switching, automatic fallback to the previous firmware
+- **Zigbee:** The JN5169 can be flashed and paired in the web interface. Its router firmware is ready-made in every release, the transmit power can be set. The router reports to the coordinator regularly, the web interface shows whether it answers
 - **Optional, off at first:** night mode by brightness, warning when Wi-Fi or Home Assistant fail
 - **Initial version:** only Wi-Fi setup and update, for the first flashing over SWD
 
@@ -50,7 +50,7 @@ The source code, its comments and the output of the scripts are in German.
 | Reminder | `reminder` | reminder | once |
 | Confirmation | `ok` | confirmation | once |
 
-The speaker is small: announcements, music, recordings and your own tones are adapted to it, the bass below 300 Hz is removed and quiet parts get louder (`app/src/speaker.c`).
+The speaker is small: announcements, music, recordings and your own tones are adapted to it, the bass below 360 Hz is removed, the sound is evened out and quiet parts get louder (`app/src/speaker.c`).
 
 Your own tones appear under their names in the same list and play once if no duration is given. Without a browser: `POST /tone?name=...` with raw data (22050 Hz, mono, 16 bit, little endian) and the header `X-DGW: 1`.
 
@@ -134,7 +134,7 @@ python3 tests/test_docs.py
 
 - Set a web password with at least 8 characters. It protects the web interface and the setup Wi-Fi. Without it `gateway2setup` applies there, and that is written here.
 - The web interface and MQTT are not encrypted.
-- The gateway only installs firmware from GitHub if it is signed with the key of the project and newer than the present one, also on the Zigbee chip. Before that nothing starts from the other bank, and the Zigbee chip stays as it is. Files from the browser and from an address of your own are not checked for a signature.
+- The gateway only installs firmware from GitHub if it is signed with the key of the project and newer than the present one, also on the Zigbee chip. Before that nothing starts from the other bank, and the Zigbee chip stays as it is. Files from the browser are not checked for a signature.
 - The gateway belongs into your home network, not on the internet.
 
 ## Flash layout
@@ -153,7 +153,7 @@ python3 tests/test_docs.py
 
 `app/src/layout.c` enlarges them before installing. A tone of your own in the first place moves to a free one.
 
-The settings are in the psm under the module `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, upd_url, upd_zb, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz, ntp, wk_on, wk_time, wk_days, wk_tone, wk_vol, wk_light, wk_snooze, wk_from, zb_dbm, dev_name). The Wi-Fi data is in the module `network`.
+The settings are in the psm under the module `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz, ntp, wk_on, wk_time, wk_days, wk_tone, wk_vol, wk_light, wk_snooze, wk_from, zb_dbm, dev_name). The Wi-Fi data is in the module `network`.
 
 ## Licence and source
 

@@ -3,11 +3,8 @@
  * certificate is accepted (tls.c), so anybody on the way could answer. That is why a
  * firmware from there needs the signature of the project (sign.c) and has to be newer.
  *
- * With an address in the settings the file lies on another web server, usually Home
- * Assistant itself (config/www/dgw.bin = /local/dgw.bin). There the gateway looks
- * every six hours. Which version a file is it reads in the file, only that of the
- * gateway on GitHub is known from the name of the release. It installs only when asked
- * to.
+ * The version of the gateway is in the name of the release, that of the router firmware
+ * is read in the file. The gateway installs only when asked to.
  *
  * update_step() starts every job, one at a time. The download runs in the thread
  * of stream.c, which has the stack for TLS. The files are checked and written by
@@ -23,10 +20,8 @@
 #endif
 
 #define FIRST_MS (2 * 60 * 1000)
-#define EVERY_MS (6 * 60 * 60 * 1000)
-#define RETRY_MS (30 * 60 * 1000)
-#define GIT_EVERY_MS (24 * 60 * 60 * 1000)
-#define GIT_RETRY_MS (2 * 60 * 60 * 1000)
+#define EVERY_MS (24 * 60 * 60 * 1000)
+#define RETRY_MS (2 * 60 * 60 * 1000)
 #define TRIES 5			/* while the Zigbee chip is without a firmware */
 #define TRY_MS (20 * 1000)
 #define ZB_MAX (256 * 1024)	/* for a while in the RAM */
@@ -43,57 +38,40 @@ static volatile int job = -1;		/* what stream.c is busy with, -1 = nothing */
 static volatile int installing = -1;	/* wanted or running, -1 = nothing */
 static volatile int waiting;		/* it has not started yet */
 static volatile int percent;
-static int git;			/* the job is about GitHub */
-static volatile int moved;	/* the address has changed meanwhile */
-static uint32_t peer;
+static volatile int moved;	/* switched off or on meanwhile */
 static uint8_t *img;		/* for the Zigbee chip */
 static int erase;		/* its settings too */
 
 /* ---- GitHub, only with the key for the signature ---- */
 
 #ifdef DGW_SIGN_KEY
-#define RELEASES "https://github.com/" DGW_REPO "/releases/"
-
-static int from_git(int what)
-{
-	return cfg.upd_git && !(what == UPD_GW ? cfg.upd_url : cfg.upd_zb)[0];
-}
-
-const char *update_repo(void)
-{
-	return DGW_REPO;
-}
+#define REPO DGW_REPO
 #else
-#define RELEASES ""
+#define REPO ""
 static const uint8_t sign_key[1];
-
-static int from_git(int what)
-{
-	return 0;
-}
+#endif
+#define RELEASES "https://github.com/" REPO "/releases/"
 
 const char *update_repo(void)
 {
-	return "";
+	return REPO;
 }
-#endif
 
 /* For the gateway any file of the newest release will do: the answer is its address,
  * and there the version is in it. */
 const char *update_url(int what)
 {
-	if (what == UPD_ZIGBEE)
-		return from_git(what) ? RELEASES "latest/download/" ZB_FILE :
-		       cfg.upd_zb;
-	return from_git(what) ? RELEASES "latest/download/SHA256SUMS.txt" :
-	       cfg.upd_url;
+	if (!cfg.upd_git || !REPO[0])
+		return "";
+	return what == UPD_ZIGBEE ? RELEASES "latest/download/" ZB_FILE :
+	       RELEASES "latest/download/SHA256SUMS.txt";
 }
 
 const char *update_notes(int what)
 {
 	static char url[CFG_URL];
 
-	if (what != UPD_GW || !from_git(what) || !update_available(what))
+	if (what != UPD_GW || !update_url(what)[0] || !update_available(what))
 		return "";
 	snprintf(url, sizeof(url), RELEASES "tag/v%s", at[what].latest);
 	return url;
@@ -265,8 +243,7 @@ int update_open(int install, int size)
 		/* fails while the web page is writing, that one goes on */
 		if (ota_begin(size, msg, len) < 0)
 			return -1;
-		if (git)
-			ota_need(sign_key);
+		ota_need(sign_key);
 	}
 	inst = 1;
 	return 0;
@@ -287,8 +264,7 @@ int update_data(const uint8_t *d, int n)
 		got += n;
 		return 0;
 	}
-	if (git)
-		scan_version(d, n);
+	scan_version(d, n);
 	if (ota_data(d, n, msg, len) < 0) {
 		stop_writing();
 		return -1;
@@ -315,8 +291,7 @@ static void look_end(const char *why)
 	} else if (!why) {
 		snprintf(at[job].result, sizeof(at[job].result), "%s",
 			 job == UPD_ZIGBEE ? no_router :
-			 git ? "GitHub nennt keine Version" :
-			 "Die Datei ist keine Firmware f\303\274r das DGNWG02LM");
+			 "GitHub nennt keine Version");
 	}
 }
 
@@ -330,23 +305,20 @@ static int read_img(uint8_t *b, uint32_t n, uint32_t from)
 static int zb_check(char *msg, int len)
 {
 	const char *have = update_installed(UPD_ZIGBEE);
-	int rc;
+	int rc = sign_check(total, read_img, sign_key);
 
-	if (git) {
-		rc = sign_check(total, read_img, sign_key);
-		if (rc != SIGN_OK) {
-			snprintf(msg, len, "%s", sign_text(rc));
-			return -1;
-		}
-		total -= SIGN_TRAILER;
+	if (rc != SIGN_OK) {
+		snprintf(msg, len, "%s", sign_text(rc));
+		return -1;
 	}
+	total -= SIGN_TRAILER;
 	scan_start();
 	scan_data(img, total);
 	if (!scan_found()) {
 		snprintf(msg, len, "%s", no_router);
 		return -1;
 	}
-	if (git && have[0] && !ver_newer(scan.v, have)) {
+	if (have[0] && !ver_newer(scan.v, have)) {
 		snprintf(msg, len, "%s", not_newer);
 		return -1;
 	}
@@ -392,7 +364,7 @@ static int finish(char *msg, int len)
 	if (job == UPD_ZIGBEE)
 		return zb_check(msg, len) < 0 ? -1 : zb_install(msg, len);
 	/* also an old firmware has a signature */
-	if (git && (!scan_found() || !ver_newer(scan.v, DGW_VERSION))) {
+	if (!scan_found() || !ver_newer(scan.v, DGW_VERSION)) {
 		snprintf(msg, len, "%s", not_newer);
 		ota_abort();
 		return -1;
@@ -436,11 +408,6 @@ void update_close(int install, const char *why)
 
 /* ---- control ---- */
 
-void update_peer(uint32_t ip)
-{
-	peer = ip;
-}
-
 void update_check(int what)
 {
 	if (update_url(what)[0] && installing != what)
@@ -451,7 +418,7 @@ void update_check(int what)
 void update_install(int what, int eeprom)
 {
 	if (!update_url(what)[0] || update_busy() || rebooting ||
-	    (from_git(what) && !update_available(what)))
+	    !update_available(what))
 		return;
 	percent = 0;
 	erase = eeprom;
@@ -461,7 +428,7 @@ void update_install(int what, int eeprom)
 	ha_state_changed();
 }
 
-/* another address in the settings */
+/* the search has been switched off or on */
 void update_changed(int what)
 {
 	at[what].latest[0] = 0;
@@ -475,17 +442,16 @@ static void start(int what, int install)
 	static char url[CFG_URL];
 
 	moved = 0;
-	git = from_git(what);
 	job = what;
-	if (!git || what == UPD_ZIGBEE) {
+	if (what == UPD_ZIGBEE) {
 		stream_update(update_url(what), install ? STREAM_INSTALL :
-			      STREAM_LOOK, git ? 0 : peer);
+			      STREAM_LOOK);
 	} else if (!install) {
-		stream_update(update_url(what), STREAM_WHERE, 0);
+		stream_update(update_url(what), STREAM_WHERE);
 	} else {
 		snprintf(url, sizeof(url), RELEASES "download/v%s/dgw-%s.bin",
 			 at[what].latest, at[what].latest);
-		stream_update(url, STREAM_INSTALL, 0);
+		stream_update(url, STREAM_INSTALL);
 	}
 }
 
@@ -513,13 +479,8 @@ void update_step(uint32_t now)
 		if (stream_state() != STREAM_IDLE)
 			return;		/* the speech first */
 		at[i].asked = 0;
-		if (from_git(i))
-			at[i].next_at = now + (at[i].latest[0] ? GIT_EVERY_MS :
-					       GIT_RETRY_MS);
-		else
-			at[i].next_at = now + (at[i].latest[0] ? EVERY_MS :
-					       RETRY_MS);
-		at[i].next_at |= 1;
+		at[i].next_at = (now + (at[i].latest[0] ? EVERY_MS : RETRY_MS)) |
+				1;
 		start(i, 0);
 		return;
 	}

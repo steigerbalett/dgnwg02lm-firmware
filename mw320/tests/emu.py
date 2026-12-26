@@ -367,7 +367,8 @@ class Zigbee:
         self.w, self.line, self.pins = world, None, [1, 1]
         self.flash, self.net, self.written = bytearray(b"\xff" * 0x80000), b"joined 15", False
         self.power = 10
-        self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.4"
+        self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.5"
+        self.ack = b"00"        # so oft hat der Koordinator zuletzt nicht geantwortet
         self.bad = self.next = 0        # ab dieser Adresse scheitert das Schreiben, next = nach dem naechsten Loeschen
 
     def pin(self, no, level):
@@ -376,7 +377,7 @@ class Zigbee:
             self.w.log("zigbee", "Programmiermodus" if self.boot else "Neustart")
             if not self.boot and self.written:      # ein leerer Chip antwortet nicht
                 m = re.search(rb"Version: ([0-9.]+)", self.flash)
-                self.version = m[1] if m else b"" if self.flash[0] == 255 else b"26.10.0.4"
+                self.version = m[1] if m else b"" if self.flash[0] == 255 else b"26.10.0.5"
             self.power = 10
             self.up = self.w.now() + 0.5
         self.pins[no] = level
@@ -398,7 +399,7 @@ class Zigbee:
                 self.w.log("zigbee", f"Sendeleistung {self.power}")
                 self.line.answer(b"Power: " + dbm(), 0.003)
             elif self.w.now() > self.up and len(f) == 5 and self.version:
-                self.line.answer(b"Erase PDM......." if f[1] == 0x12 else b"Network: " + self.net + b", " + dbm() if f[1] == 9 else b"Version: " + self.version if f[1] == 10 else b"Unknown command.", 0.003)
+                self.line.answer(b"Erase PDM......." if f[1] == 0x12 else b"Network: " + self.net + b", " + dbm() + b", ack " + self.ack if f[1] == 9 else b"Version: " + self.version if f[1] == 10 else b"Unknown command.", 0.003)
 
     def frame(self, kind, d, f):
         x = 0
@@ -1146,6 +1147,8 @@ class World:
                 self.log(k, bytes(self.flash))
             elif k == "zigbee-flash":
                 self.log(k, bytes(self.zigbee.flash))
+            elif k == "zigbee-ack":
+                self.zigbee.ack = v
             elif k == "zigbee-fehler":
                 self.zigbee.next = v
             elif k == "speicher":

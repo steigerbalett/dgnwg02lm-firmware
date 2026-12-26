@@ -139,8 +139,6 @@ void cfg_load(void)
 	cfg.warn_sec = get_int("warn_sec", 10);
 	get_str("warn_tone", cfg.warn_tone, sizeof(cfg.warn_tone), "alarm");
 	cfg.upd_git = get_int("upd_git", 1) != 0;
-	get_str("upd_url", cfg.upd_url, sizeof(cfg.upd_url), "");
-	get_str("upd_zb", cfg.upd_zb, sizeof(cfg.upd_zb), "");
 	cfg.btn_stop = get_int("btn_stop", 1) != 0;
 	cfg.btn_light = get_int("btn_light", 0) != 0;
 	cfg.lux_ref = get_int("lux_ref", 0);
@@ -208,8 +206,6 @@ void cfg_save(void)
 	set_int("warn_sec", cfg.warn_sec);
 	put("warn_tone", cfg.warn_tone);
 	set_int("upd_git", cfg.upd_git);
-	put("upd_url", cfg.upd_url);
-	put("upd_zb", cfg.upd_zb);
 	set_int("btn_stop", cfg.btn_stop);
 	set_int("btn_light", cfg.btn_light);
 	set_int("lux_raw", cfg.lux_raw);

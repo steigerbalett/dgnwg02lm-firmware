@@ -341,7 +341,11 @@ static int bl_refused(void)
  * 0x01, escaped (type[2], length[2], checksum, data), 0x03; it answers in text.
  * An unknown command is answered too, that shows that the router runs. */
 #define APP_NET   0x09	/* since zigbee/0003.patch, "Network: joined 15",
-			 * since zigbee/0005.patch also ", +10 dBm" */
+			 * since zigbee/0005.patch also ", +10 dBm",
+			 * since zigbee/0007.patch also ", ack 00": so many
+			 * times in a row the coordinator has not answered */
+#define ACK_MINUTES 4	/* between two of them */
+#define ACK_LOST 2	/* one may get lost */
 #define APP_VER   0x0A	/* since zigbee/0004.patch, "Version: 26.10.0.2" */
 #define APP_POWER 0x0B	/* since zigbee/0006.patch, sets the transmit power to
 			 * the byte with it, "Power: +10 dBm" */
@@ -408,6 +412,7 @@ static char version[16];		/* "" = not known */
 static char version_text[40] = "nicht erkannt";
 static volatile int joined = -1, joined_ch, silent;
 static volatile int power, power_known;	/* dBm */
+static volatile int quiet = -1;
 static volatile int hurry;	/* 1 = jn_poll() asks at once */
 static volatile unsigned changes;
 static volatile int empty;	/* erased, and no complete firmware since then */
@@ -456,6 +461,23 @@ int jn_joined(int *channel)
 {
 	*channel = joined_ch;
 	return joined;
+}
+
+int jn_quiet(void)
+{
+	return quiet;
+}
+
+static void set_quiet(int minutes)
+{
+	if (minutes == quiet)
+		return;
+	if (minutes > 0 && quiet <= 0)
+		wmprintf("[jn] Der Koordinator antwortet dem Router nicht\r\n");
+	else if (!minutes && quiet > 0)
+		wmprintf("[jn] Der Koordinator antwortet dem Router wieder\r\n");
+	quiet = minutes;
+	changes++;
 }
 
 int jn_power(int *dbm)
@@ -557,7 +579,7 @@ const char *jn_net(int *channel)
 {
 	const char *ret = "none";
 	char rx[40], *p;
-	int try, known = 0, dbm = 0;
+	int try, known = 0, dbm = 0, ack = -1;
 
 	*channel = 0;
 	if (take(rx, sizeof(rx)) < 0)
@@ -579,6 +601,9 @@ const char *jn_net(int *channel)
 		if (p && (p = strchr(p, ',')) && strstr(p, "dBm")) {
 			dbm = atoi(p + 1);
 			known = 1;
+			p = strstr(p, "ack ");
+			if (p && p[4] >= '0' && p[4] <= '9')
+				ack = atoi(p + 4);
 		}
 	}
 	if (strcmp(ret, "none")) {
@@ -586,11 +611,13 @@ const char *jn_net(int *channel)
 		set_power(known, dbm);
 		find_version(strcmp(ret, "old") != 0);
 		set_net(!strcmp(ret, "old") ? -1 : *channel != 0, *channel);
+		set_quiet(ack < ACK_LOST ? (ack < 0 ? -1 : 0) : ack * ACK_MINUTES);
 		want_power();
 	} else if (silent < 3 && ++silent == 3) {	/* not just starting */
 		if (joined >= 0)
 			set_net(0, 0);
 		set_power(0, 0);
+		set_quiet(-1);
 		set_version("");
 	}
 	release();

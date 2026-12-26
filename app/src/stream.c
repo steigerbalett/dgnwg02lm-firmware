@@ -31,7 +31,6 @@ static volatile int cancel;	/* stop, or something new to play */
 static volatile int state;
 static volatile int have_next;
 static char job_url[CFG_URL];
-static uint32_t job_peer;
 static volatile int job;	/* STREAM_LOOK and so on, 0 = nothing */
 static int started_up;
 
@@ -580,14 +579,12 @@ static void run_job(void)
 	static char url[CFG_URL], keep[sizeof(last)];
 	const char *why = "";
 	const uint8_t *p;
-	uint32_t peer;
 	int what, install, n, rc;
 
 	os_mutex_get(&req_mutex, OS_WAIT_FOREVER);
 	what = job;
 	install = what == STREAM_INSTALL;
 	strcpy(url, job_url);
-	peer = job_peer;
 	job = 0;
 	if (install)
 		have_next = 0;	/* sound has to wait for the next time */
@@ -598,10 +595,10 @@ static void run_job(void)
 	sock = -1;
 	speech = 0;
 	if (what == STREAM_WHERE) {
-		rc = request(url, peer, AS_SAID);
+		rc = request(url, 0, AS_SAID);
 		update_moved(rc == 1 ? moved : "");
 		why = rc >= 0 ? NULL : cancel ? "" : last;
-	} else if (open_url(url, peer) < 0) {
+	} else if (open_url(url, 0) < 0) {
 		why = cancel ? "" : last;
 	} else if (update_open(install, chunked ? -1 : left) == 0) {
 		while ((n = body(&p)) > 0)
@@ -694,7 +691,7 @@ void stream_play(const char *url, int announce, uint32_t peer)
 }
 
 /* loads a file for update.c */
-void stream_update(const char *url, int what, uint32_t peer)
+void stream_update(const char *url, int what)
 {
 	if (!started_up) {
 		update_close(what == STREAM_INSTALL, "noch nicht bereit");
@@ -702,7 +699,6 @@ void stream_update(const char *url, int what, uint32_t peer)
 	}
 	os_mutex_get(&req_mutex, OS_WAIT_FOREVER);
 	strncpy(job_url, url, sizeof(job_url) - 1);
-	job_peer = peer;
 	job = what;
 	if (what == STREAM_INSTALL)
 		cancel = 1;	/* ends what is playing */

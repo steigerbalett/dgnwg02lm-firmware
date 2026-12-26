@@ -2,6 +2,14 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.7
+
+- **The router stays online in Zigbee2MQTT:** Zigbee2MQTT takes a router for offline when it has not heard of it for 10 minutes and it does not answer a query either. The router firmware 26.10.0.5 therefore reports to the coordinator every 4 minutes. If the coordinator does not answer for half an hour, the Zigbee chip restarts and keeps its network. A queue is larger as well: when it overflowed, the router could fall silent for good although it was still connected
+- **Shows whether the coordinator answers:** "Connected" only meant that the router had been paired once. From router firmware 26.10.0.5 on, the web interface shows under **Zigbee** whether the coordinator answers and if not, for how many minutes. "Zigbee network" in Home Assistant then changes to "disconnected"
+- **Sound adjusted with a recording:** The speaker emphasises tones around 900 Hz and is too quiet above 2 kHz. Both are evened out now, which makes speech clearer. The bass is removed below 360 Hz instead of 300 Hz, because the speaker is quiet there and distorts
+- **No more updates from an address of your own:** Updates come from GitHub or as a file in the browser. The fields for addresses of your own, for example in the folder `www` of Home Assistant, are gone. An address entered there has no effect any more. If you had switched off the search on GitHub, switch it on again under **System > Check for updates**
+- **English web interface:** "Check for updates" and "Check now" instead of "Look for updates" and "Look now"
+
 ## 0.9.6
 
 - **Transmit power of the Zigbee chip can be set:** from -32 to +10 dBm, in the web interface under **Zigbee > Transmit power** and in Home Assistant with "Zigbee transmit power", directly and over MQTT. It starts with +10 dBm as before, the maximum of the chip. The gateway remembers the value and gives it to the router again after every restart, after flashing and after pairing

@@ -27,8 +27,12 @@ static void sel(const char *n) { tone_no = siren_find(n); }
 static int fails;
 #define EXPECT(c, ...) do { if (!(c)) { fails++; printf("FAIL: "); } else printf("ok:   "); printf(__VA_ARGS__); printf("\n"); } while (0)
 static double freq(int from, int n) { int z = 0; for (int i = from + 1; i < from + n; i++) z += pcmout[i - 1] < 0 && pcmout[i] >= 0; return (double)z * FS / n; }
-/* der Bassfilter von speaker.c, hier mit Fliesskommazahlen und 11025 Hz */
-static void bass_off(double *w, int n) { static const double q[2] = { 0.5411961, 1.3065630 }; for (int k = 0; k < 2; k++) { double o = 2 * M_PI * 300 / 11025, al = sin(o) / 2 / q[k], c = cos(o), x1 = 0, x2 = 0, y1 = 0, y2 = 0; for (int i = 0; i < n; i++) { double x = w[i], y = ((1 + c) / 2 * (x - 2 * x1 + x2) + 2 * c * y1 - (1 - al) * y2) / (1 + al); x2 = x1; x1 = x; y2 = y1; y1 = y; w[i] = y; } } }
+/* die Filter von speaker.c, hier mit Fliesskommazahlen und 11025 Hz: zweimal Hochpass, Senke, Hoehen */
+static void shaped(double *w, int n) { static const struct { char kind; double hz, q, db; } s[4] = { { 'b', 360, 0.5411961, 0 }, { 'b', 360, 1.3065630, 0 }, { 'p', 900, 0.9, -4 }, { 'h', 2200, 0.7071, 4 } };
+	for (int k = 0; k < 4; k++) { double o = 2 * M_PI * s[k].hz / 11025, al = sin(o) / 2 / s[k].q, c = cos(o), A = pow(10, s[k].db / 40), r = 2 * sqrt(A) * al, b[3], a[3], x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+	  if (s[k].kind == 'b') { b[0] = b[2] = (1 + c) / 2; b[1] = -1 - c; a[0] = 1 + al; a[1] = -2 * c; a[2] = 1 - al; } else if (s[k].kind == 'p') { b[0] = 1 + al * A; b[1] = a[1] = -2 * c; b[2] = 1 - al * A; a[0] = 1 + al / A; a[2] = 1 - al / A; }
+	  else { b[0] = A * (A + 1 + (A - 1) * c + r); b[1] = -2 * A * (A - 1 + (A + 1) * c); b[2] = A * (A + 1 + (A - 1) * c - r); a[0] = A + 1 - (A - 1) * c + r; a[1] = 2 * (A - 1 - (A + 1) * c); a[2] = A + 1 - (A - 1) * c - r; }
+	  for (int i = 0; i < n; i++) { double x = w[i], y = (b[0] * x + b[1] * x1 + b[2] * x2 - a[1] * y1 - a[2] * y2) / a[0]; x2 = x1; x1 = x; y2 = y1; y1 = y; w[i] = y; } } }
 static int top(int from, int n) { int m = 0; for (int i = from; i < from + n; i++) if (abs(pcmout[i]) > m) m = abs(pcmout[i]); return m; }
 int main(void) {
 	uint32_t base[3] = { 0x460D0000, 0x480A0000, 0x48010000 };
@@ -47,11 +51,11 @@ int main(void) {
 	np = 0; sel("T\303\274rklopfen"); tone_vol = 100; play(); { int hit = 0, at[4] = { 0 }, quiet = FS, big = 0; for (int i = 0; i < np; i++) { if (abs(pcmout[i]) > 3000) { if (quiet > FS / 20 && hit < 4) at[hit++] = i; quiet = 0; } else quiet++; big += abs(pcmout[i]) > 9900; }
 	  EXPECT(hit == 2 && abs(at[1] - at[0] - FS * 23 / 100) < 50 && big < 3 && np >= FS * 13 / 10 && !pcmout[FS / 2] && !pcmout[np - 1], "Tuerklopfen: %d Schlaege, Abstand %d ms, dann Stille", hit, (at[1] - at[0]) * 10 / 441); }
 	/* die Aufnahmen: was aus dem Lautsprecher kommt, gegen die Datei im Repo */
-	for (int t = T_DOG; t <= T_ROOSTER; t++) { char p[60]; static int16_t w[30000]; snprintf(p, sizeof p, "../../app/sounds/%s.wav", siren_tones[t].key); FILE *f = fopen(p, "rb"); fseek(f, 44, SEEK_SET); int n = fread(w, 2, 30000, f); fclose(f); static double v[30000]; for (int i = 0; i < n; i++) v[i] = w[i] * 10000 / 32767.0; bass_off(v, n); const struct record *r = record(t);
+	for (int t = T_DOG; t <= T_ROOSTER; t++) { char p[60]; static int16_t w[30000]; snprintf(p, sizeof p, "../../app/sounds/%s.wav", siren_tones[t].key); FILE *f = fopen(p, "rb"); fseek(f, 44, SEEK_SET); int n = fread(w, 2, 30000, f); fclose(f); static double v[30000]; for (int i = 0; i < n; i++) v[i] = w[i] * 10000 / 32767.0; shaped(v, n); const struct record *r = record(t);
 	  np = 0; tone_vol = 100; tone_secs = TONE_ONCE; tone_no = t; uint32_t want = once_len(); rc = play(); int pass = (r->samples + r->pause) * 4;
 	  /* der Begrenzer regelt langsam, also wird in Stuecken von 23 ms verglichen, jedes mit seiner eigenen Lautstaerke. Um 140 Werte spaeter: Vorausschau und Rechnung */
 	  double sum = 0, all = 0, lo = 99, hi = 0; int late = 140; for (int from = 0; from < (int)want; from += pass) for (int k = 0; k + 256 < n; k += 256) { double ab = 0, aa = 0, bb = 0; for (int i = k; i < k + 256; i++) { double a = v[i], b = pcmout[from + 4 * i + late]; ab += a * b; aa += a * a; bb += b * b; } if (aa < 256 * 300 * 300) continue; double g = sqrt(bb / aa); sum += ab / sqrt(aa * bb) * aa; all += aa; if (g < lo) lo = g; if (g > hi) hi = g; }
-	  sum /= all; EXPECT(rc == 0 && n / 2 * 2 == (int)r->samples && sum > 0.99 && lo > 0.9 && hi > 1.6 && hi < 2.05 && want == (uint32_t)(t == T_DOG ? 2 : 1) * pass && !pcmout[pass - 40], "Aufnahme %s: %.2f s, dann %.2f s Pause, Aehnlichkeit %.3f, %.2f- bis %.2fmal so laut", siren_tones[t].key, r->samples * 4.0 / FS, r->pause * 4.0 / FS, sum, lo, hi); }
+	  sum /= all; EXPECT(rc == 0 && n / 2 * 2 == (int)r->samples && sum > 0.99 && lo > 0.9 && hi > 2.2 && hi < 2.9 && want == (uint32_t)(t == T_DOG ? 2 : 1) * pass && !pcmout[pass - 40], "Aufnahme %s: %.2f s, dann %.2f s Pause, Aehnlichkeit %.3f, %.2f- bis %.2fmal so laut", siren_tones[t].key, r->samples * 4.0 / FS, r->pause * 4.0 / FS, sum, lo, hi); }
 	{ /* Horn: der Grundton ist da, der Hoerer bekommt aber vor allem die Obertoene; ein- und ausgeschaltet wird ohne Knacken */
 	  int m = 0, d = 0; for (uint32_t p = 0; p < 1u << 24; p += 997) if (abs(horn(p << 8)) > m) m = abs(horn(p << 8)); np = 0; tone_vol = 100; tone_secs = 4; sel("fire"); play(); for (int i = FS / 2 - 400; i < FS / 2 + 400; i++) if (abs(pcmout[i]) && i > FS / 2 + RAMP) d++; int at = top(FS - 5, 40), full = top(FS + RAMP, 400);
 	  EXPECT(m > 32000 && m <= 32767 && !d && at < 2000 && full > 9900, "Horn ausgesteuert bis %d, Feuer: Einsatz mit %d, nach 5 ms %d", m, at, full); }

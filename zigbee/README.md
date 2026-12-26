@@ -2,7 +2,7 @@
 
 **Deutsch** | [English](README.en.md)
 
-Der Zigbee-Chip bekommt den [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) von Igor Listopad (Apache-2.0). Die sechs Patches ergänzen das Xiaomi Gateway 2 (DGNWG02LM), serielle Befehle, die Abfragen, ob der Router in einem Netz ist, mit welcher Leistung er sendet und welche Version er hat, und die einstellbare Sendeleistung. Sie gehören zum Stand `b2d4e98`.
+Der Zigbee-Chip bekommt den [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) von Igor Listopad (Apache-2.0). Die sieben Patches ergänzen das Xiaomi Gateway 2 (DGNWG02LM), serielle Befehle, die Abfragen, ob der Router in einem Netz ist, mit welcher Leistung er sendet und welche Version er hat, die einstellbare Sendeleistung und die regelmäßige Meldung an den Koordinator. Sie gehören zum Stand `b2d4e98`.
 
 Fertig liegt sie als `LumiRouter-DGNWG02LM.bin` in jedem [Release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases). Wie sie auf den Chip kommt, steht in der [Anleitung](../docs/Anleitung.md#9-zigbee-chip).
 
@@ -30,13 +30,21 @@ make BOARD=DGNWG02LM
 
 ## Fassung
 
-Das ergibt Version 26.10.0.4. Die Abfragen des Netzes, der Version und der Sendeleistung und ihre Einstellung (dritter bis sechster Patch) sind am Gerät noch nicht getestet. Die beiden anderen Patches laufen. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
+Das ergibt Version 26.10.0.5. Am Gerät laufen die ersten drei Patches. Die Abfrage der Version, die Sendeleistung und die Meldung an den Koordinator (vierter bis siebter Patch) sind dort noch nicht getestet. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
 
 ## Sendeleistung
 
 Der Router startet mit +10 dBm (10 mW), das ist laut Datenblatt der Höchstwert des JN5169. Er setzt den Wert beim Start und nach jedem Beitritt zum Netz, falls der Funkteil dazwischen auf seine Vorgabe zurückfällt. Mehr Reichweite bringen ein Platz weiter weg von WLAN-Geräten und Metall oder ein weiterer Router.
 
 Der serielle Befehl `0x000B` mit einem Datenbyte (int8, -32 bis +10) stellt die Leistung in dBm ein, ohne Datenbyte liest er sie nur. Die Antwort ist zum Beispiel `Power: +03 dBm`. Der Funkteil nimmt die nächstliegende seiner 26 Stufen. Der Wert gilt bis zum nächsten Neustart des Chips, der Router speichert ihn nicht. Die Firmware des Gateways schickt ihn deshalb wieder, sobald `Network: joined 15, +10 dBm` einen anderen zeigt als eingestellt.
+
+## Meldung an den Koordinator
+
+Der Router meldet die Temperatur des Chips alle 4 Minuten an den Koordinator (Adresse 0x0000, Endpunkt 1) und lässt sich den Empfang bestätigen. Zigbee2MQTT hört so in jedem 10-Minuten-Fenster von ihm. Der eingestellte Bericht der Temperatur bleibt daneben bestehen, er kommt bei gleicher Temperatur nur einmal in der Stunde.
+
+Die Antwort auf `0x0009` nennt, wie viele Meldungen in Folge unbestätigt blieben: `Network: joined 15, +10 dBm, ack 00`, vor dem ersten Ergebnis `ack --`. Nach acht startet der Chip neu, aber nur wenn der Koordinator seit dem letzten Start schon einmal geantwortet hat.
+
+Der siebte Patch vergrößert auch die Warteschlange `BDB_QUEUE_SIZE` von 3 auf 24 Plätze. War sie voll, verwarf das SDK die Nachricht, gab aber ihren Puffer nicht frei. Nach zehn verlorenen Puffern hätte der Router nichts mehr beantwortet, obwohl er weiter Nachrichten anderer Geräte weitergibt. Das ist aus dem Quelltext geschlossen und am Gerät nicht nachgestellt.
 
 ## Weitergeben
 

@@ -207,11 +207,12 @@ static void publish_diag(void)
 		(unsigned long)uptime_s(), wlan_losses(),
 		english(start_reason(), why, sizeof(why)),
 		english(jn_version_text(), zb, sizeof(zb)), c, p,
-		net < 0 ? "null" : net ? "\"ON\"" : "\"OFF\"");
+		net < 0 ? "null" : net && jn_quiet() <= 0 ? "\"ON\"" :
+		"\"OFF\"");
 	PUB_UNLOCK();
 }
 
-/* only there with an address for updates, called with PUB_LOCK held */
+/* only there while the gateway looks for updates, called with PUB_LOCK held */
 static const char *const upd_key[UPD_N] = { "firmware", "zigbee" };
 static const char *const upd_name[UPD_N] = { "Firmware", "Zigbee firmware" };
 static const char *const upd_topic[UPD_N] = { "update", "update_zigbee" };
@@ -652,7 +653,6 @@ static int do_connect(void)
 		if (len <= 0 || sock_write(txbuf, len) < 0)
 			goto fail;
 	}
-	update_peer(sa.sin_addr.s_addr);
 	connected = 1;
 	wmprintf("[mqtt] verbunden mit %s:%d\r\n", cfg.mqtt_host, cfg.mqtt_port);
 	PUB_LOCK();

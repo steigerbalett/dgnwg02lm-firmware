@@ -30,6 +30,7 @@ expect(z["en"] is False and z["ent_cat"] == "diagnostic" and z["stat_t"] == "dgw
        and d["zigbee"] == "26.10.0.1, newer is 26.10.0.2" and d["reason"] == "power turned on", f"{z['name']}: {d['zigbee']}, {d['reason']}")
 n = conf["homeassistant/binary_sensor/dgw_a1b2c3/zigbee/config"]
 expect(n["dev_cla"] == "connectivity" and n["val_tpl"] == "{{value_json.net}}" and d["net"] == "ON" and d["channel"] == 15, "Zigbee-Netz: verbunden, Kanal 15")
+expect(sent["dgw/stumm/diag"]["net"] == "OFF" and sent["dgw/stumm/diag"]["channel"] == 15 and sent["dgw/alt/diag"]["net"] == "ON", "  der Koordinator antwortet nicht mehr: nicht verbunden; aelterer Router ohne diese Angabe: verbunden")
 expect(sent["dgw/leer/diag"]["net"] == "OFF" and sent["dgw/leer/diag"]["channel"] is None and sent["dgw/still/diag"]["net"] is None, "  nicht verbunden, unbekannt")
 p = conf["homeassistant/number/dgw_a1b2c3/zigbee_power/config"]
 expect(p["name"] == "Zigbee transmit power" and (p["min"], p["max"], p["unit_of_meas"], p["ent_cat"], p["cmd_t"], p["val_tpl"]) == (-32, 10, "dBm", "config", "dgw/a1b2c3/zigbee/power", "{{value_json.power}}") and d["power"] == -9
