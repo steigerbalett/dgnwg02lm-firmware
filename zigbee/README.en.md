@@ -30,7 +30,7 @@ make BOARD=DGNWG02LM
 
 ## Version
 
-This gives version 26.10.0.5. The first three patches work on the device. The query of the version, the transmit power and the report to the coordinator (fourth to seventh patch) have not been tested there yet. When a new version is added, its number also belongs into `JN_NEWEST` in `app/src/dgw.h` and its checksum into `SHA256SUMS`.
+This gives version 26.10.0.6. The first seven patches run on the device. Two things have not been confirmed there yet: a transmit power other than +10 dBm, and the report to the coordinator, which the router only really sends with the eighth patch. When a new version is added, its number also belongs into `JN_NEWEST` in `app/src/dgw.h` and its checksum into `SHA256SUMS`.
 
 ## Transmit power
 

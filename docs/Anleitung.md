@@ -270,7 +270,7 @@ Mach das in der Weboberfläche und nicht über das Update in Home Assistant, dor
 1. **Zigbee > Zigbee-Chip flashen** öffnen und "Chip-Info" drücken. Beginnt die Antwort mit `JN5169, Chip-ID`, ist der Chip erreichbar.
 2. **"Zigbee-Netz löschen (EEPROM)" anhaken.** Dort liegen noch Daten der alten Firmware. Der Haken gehört nur zum allerersten Flashen.
 3. Die Router-Firmware auswählen, auf einem der beiden Wege:
-   - **Von GitHub:** Unter **System > Nach Updates suchen** "Jetzt suchen" drücken. Danach steht unter **Zigbee > Zigbee-Chip flashen** der Knopf "Version 26.10.0.5 installieren", oder eine neuere. Das Gateway lädt die Datei selbst und prüft ihre Unterschrift.
+   - **Von GitHub:** Unter **System > Nach Updates suchen** "Jetzt suchen" drücken. Danach steht unter **Zigbee > Zigbee-Chip flashen** der Knopf "Version 26.10.0.6 installieren", oder eine neuere. Das Gateway lädt die Datei selbst und prüft ihre Unterschrift.
    - **Als Datei:** `LumiRouter-DGNWG02LM.bin` aus dem [neuesten Release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases/latest) herunterladen, "Datei wählen", dann "Flashen".
 4. 1 bis 3 Minuten warten und so lange den Strom nicht trennen. Zum Schluss meldet die Seite, dass der Router läuft, und bei "Installiert" steht die neue Version.
 5. In Zigbee2MQTT oder ZHA das Anlernen einschalten, dann in der Weboberfläche unter **Router anlernen** "Kopplung starten" drücken. Steht dort "mit dem Zigbee-Netz verbunden" und ein Kanal, ist der Router fertig.
@@ -287,7 +287,7 @@ Das Gateway merkt sich den Wert und gibt ihn dem Router nach jedem Neustart, nac
 
 Der Router meldet sich alle 4 Minuten beim Koordinator, also bei Zigbee2MQTT oder ZHA. Die Weboberfläche zeigt unter **Zigbee**, ob der antwortet. Bleibt die Antwort zweimal aus, steht dort, seit wie vielen Minuten sie fehlt, und "Zigbee network" in Home Assistant geht auf "getrennt".
 
-Fehlt sie eine halbe Stunde lang, startet der Zigbee-Chip von selbst neu. Sein Netz behält er dabei. Schaltest du den Koordinator länger ab, passiert das nur einmal. Für all das braucht der Zigbee-Chip die Router-Firmware ab Version 26.10.0.5.
+Fehlt sie eine halbe Stunde lang, startet der Zigbee-Chip von selbst neu. Sein Netz behält er dabei. Schaltest du den Koordinator länger ab, passiert das nur einmal. Für all das braucht der Zigbee-Chip die Router-Firmware ab Version 26.10.0.6.
 
 ### Später aktualisieren
 
@@ -350,7 +350,7 @@ Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
 | Zigbee-Firmware "neuer ist ..." | [Neueste einspielen](#später-aktualisieren), ohne "Zigbee-Netz löschen". Das ist nicht dringend, solange der Router läuft |
 | Zigbee-Firmware "nicht erkannt" | Auf dem Chip ist eine andere oder sehr alte Firmware, oder keine. Zeigt "Chip-Info" den Chip an, die [Router-Firmware aufspielen](#9-zigbee-chip) |
 | "Zigbee transmit power" ist unbekannt | Die Router-Firmware ist älter als 26.10.0.4, die [neueste einspielen](#später-aktualisieren) |
-| Zigbee2MQTT meldet den Router als offline, die Weboberfläche zeigt aber "verbunden" | Die [neueste Router-Firmware einspielen](#später-aktualisieren), ab 26.10.0.5 siehst du, [ob der Koordinator antwortet](#verbindung-zum-koordinator). Tut er das nicht, liegt es meist an der Funkstrecke: das Gateway anders aufstellen, einen Router dazwischen setzen oder die [Sendeleistung](#sendeleistung) erhöhen |
+| Zigbee2MQTT meldet den Router als offline, die Weboberfläche zeigt aber "verbunden" | Die [neueste Router-Firmware einspielen](#später-aktualisieren), ab 26.10.0.6 siehst du, [ob der Koordinator antwortet](#verbindung-zum-koordinator). Tut er das nicht, liegt es meist an der Funkstrecke: das Gateway anders aufstellen, einen Router dazwischen setzen oder die [Sendeleistung](#sendeleistung) erhöhen |
 | Der Router findet kein Netz | Ist das Anlernen in Zigbee2MQTT oder ZHA noch eingeschaltet? Es endet dort nach einigen Minuten. Der Router sucht alle 10 Sekunden weiter |
 | ST-Link findet den Chip nicht | Reset-Kabel kurz an GND halten und das Skript gleich noch einmal starten, siehe [Abschnitt 5](#5-initial-version-flashen). GND an beiden Geräten? SWDIO und SWCLK vertauscht? 3,3 V an Pin 2 gemessen? |
 

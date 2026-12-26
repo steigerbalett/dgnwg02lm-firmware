@@ -2,6 +2,12 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.8
+
+- **Der Router meldet sich jetzt wirklich beim Koordinator:** Die Router-Firmware 26.10.0.5 hat ihre Meldung alle 4 Minuten nie gesendet. Die Weboberfläche zeigte deshalb zum Beispiel "der Koordinator antwortet seit 8 Minuten nicht", und "Zigbee network" in Home Assistant ging auf "getrennt", obwohl die Verbindung in Ordnung war. Blieb es zwischen Router und Koordinator eine halbe Stunde lang still, konnte der Zigbee-Chip ohne Grund neu starten. Ab Router-Firmware 26.10.0.6 kommt die Meldung an. Der Router behält sein Netz und muss nicht neu angelernt werden
+- **Keine falsche Anzeige mit 26.10.0.5:** Läuft auf dem Zigbee-Chip noch diese Version, wertet das Gateway ihren Zähler nicht mehr aus
+- **MQTT bleibt nicht mehr hängen:** Kam eine Nachricht vom Broker genau dann an, wenn das Gateway selbst etwas sendete, konnte es hängen bleiben oder neu starten. Das betraf nur die Verbindung über MQTT, nicht die direkte Verbindung zu Home Assistant
+
 ## 0.9.7
 
 - **Router bleibt in Zigbee2MQTT online:** Zigbee2MQTT hält einen Router für offline, wenn es 10 Minuten nichts von ihm hört und er dann auch auf eine Nachfrage nicht antwortet. Die Router-Firmware 26.10.0.5 meldet sich deshalb alle 4 Minuten beim Koordinator. Antwortet der eine halbe Stunde lang nicht mehr, startet der Zigbee-Chip neu und behält dabei sein Netz. Außerdem ist eine Warteschlange größer: Lief sie über, konnte der Router auf Dauer verstummen, obwohl er weiter verbunden war

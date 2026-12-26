@@ -2,6 +2,12 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.8
+
+- **The router now really reports to the coordinator:** The router firmware 26.10.0.5 never sent its report every 4 minutes. The web interface therefore showed for example "the coordinator has not answered for 8 minutes", and "Zigbee network" in Home Assistant changed to "disconnected", although the connection was fine. When the router and the coordinator had nothing to say to each other for half an hour, the Zigbee chip could restart for no reason. From router firmware 26.10.0.6 on the report arrives. The router keeps its network and does not have to be paired again
+- **No wrong display with 26.10.0.5:** If this version still runs on the Zigbee chip, the gateway does not use its counter any more
+- **MQTT does not get stuck any more:** When a message from the broker arrived at the very moment the gateway was sending something itself, the gateway could get stuck or restart. This only affected the connection over MQTT, not the direct connection to Home Assistant
+
 ## 0.9.7
 
 - **The router stays online in Zigbee2MQTT:** Zigbee2MQTT takes a router for offline when it has not heard of it for 10 minutes and it does not answer a query either. The router firmware 26.10.0.5 therefore reports to the coordinator every 4 minutes. If the coordinator does not answer for half an hour, the Zigbee chip restarts and keeps its network. A queue is larger as well: when it overflowed, the router could fall silent for good although it was still connected

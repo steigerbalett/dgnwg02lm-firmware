@@ -34,10 +34,22 @@ static int sock_write(const unsigned char *b, int n)
 
 static int sock_getfn(unsigned char *b, int n)
 {
-	int got = 0;
+	int got = 0, r;
 
 	while (got < n) {
-		int r = lwip_recv(sock, b + got, n - got, 0);
+		fd_set rs;
+		struct timeval tv = { 10, 0 };
+
+		FD_ZERO(&rs);
+		FD_SET(sock, &rs);
+		if (lwip_select(sock + 1, &rs, NULL, NULL, &tv) <= 0)
+			return -1;
+		/* Other threads send on this connection. While one of them waits
+		 * for lwIP, nobody else may: both would wait for the same
+		 * semaphore, and the wrong one would go on. */
+		os_mutex_get(&tx_mutex, OS_WAIT_FOREVER);
+		r = lwip_recv(sock, b + got, n - got, MSG_DONTWAIT);
+		os_mutex_put(&tx_mutex);
 		if (r <= 0)
 			return -1;
 		got += r;
@@ -587,7 +599,6 @@ static int do_connect(void)
 	char cid[24], will_t[40];
 	unsigned char sp, rc;
 	int len;
-	int tmo = 10000;	/* lwIP 1.4: SO_RCVTIMEO is an int in ms */
 
 	if (resolve(cfg.mqtt_host, &sa) < 0) {
 		wmprintf("[mqtt] %s nicht aufloesbar\r\n", cfg.mqtt_host);
@@ -596,7 +607,6 @@ static int do_connect(void)
 	sock = lwip_socket(AF_INET, SOCK_STREAM, 0);
 	if (sock < 0)
 		return -1;
-	lwip_setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tmo, sizeof(tmo));
 	if (lwip_connect(sock, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
 		wmprintf("[mqtt] Verbindung zu %s:%d fehlgeschlagen\r\n",
 			 cfg.mqtt_host, cfg.mqtt_port);

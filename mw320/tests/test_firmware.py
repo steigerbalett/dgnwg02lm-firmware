@@ -450,9 +450,9 @@ async def part_zigbee():
     ha, by, st, _ = await session(d, await set_key(), "")
     seen, z = [], by["zigbee_firmware"]
     ha.subscribe_states(lambda s: seen.append(s.state) if s.key == z and seen[-1:] != [s.state] else None)
-    expect(await wait(d, lambda: seen[-1:] == ["26.10.0.5 (up to date)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
+    expect(await wait(d, lambda: seen[-1:] == ["26.10.0.6 (up to date)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
     c, b = await web("/jn5169/net")
-    expect(c == 200 and json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.5 (aktuell)", "dbm": 10, "can": 1, "quiet": 0}, "Zustand des Zigbee-Netzes, Version: " + b.decode())
+    expect(c == 200 and json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.6 (aktuell)", "dbm": 10, "can": 1, "quiet": 0}, "Zustand des Zigbee-Netzes, Version: " + b.decode())
     p = by["zigbee_sendeleistung"]
     expect(await wait(d, lambda: st[p].state == 10 and not st[p].missing_state, 10), "Sendeleistung in Home Assistant: +10 dBm")
     ha.number_command(p, -5)
@@ -486,10 +486,10 @@ async def part_zigbee():
     f = await d.flash("zigbee-flash")
     expect(bytes(f[:len(body)]) == body and set(f[len(body):]) == {255}, "Inhalt im Zigbee-Chip stimmt")
     expect(not d.find("zigbee", "gestoert"), "keine gestoerte Anfrage")
-    expect(await wait(d, lambda: seen[-2:] == ["not recognised", "26.10.0.5 (up to date)"], 30), f"der Sensor folgt dem Flashen: {seen}")
+    expect(await wait(d, lambda: seen[-2:] == ["not recognised", "26.10.0.6 (up to date)"], 30), f"der Sensor folgt dem Flashen: {seen}")
     await ha.disconnect(force=True)
     c, b = await web("/jn5169/net")
-    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.5 (aktuell)", "dbm": -5, "can": 1, "quiet": 0}, "Router laeuft wieder, mit der eingestellten Sendeleistung")
+    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.6 (aktuell)", "dbm": -5, "can": 1, "quiet": 0}, "Router laeuft wieder, mit der eingestellten Sendeleistung")
     c, b = await web("/status")
     expect(c == 200, "Weboberflaeche geht")
     return d
@@ -511,7 +511,7 @@ async def part_zigbee_ha():
     PSK = [await set_key()]
     ha, by, st, _ = await session(d, PSK[0], "")
     z, k = by["zigbee_firmware"], by["zigbee_update"]
-    expect(await wait(d, lambda: k in st and st[k].latest_version == "26.10.0.9" and st[k].current_version == "26.10.0.5", 40), f"Home Assistant zeigt das Update: {st[k].current_version} -> {st[k].latest_version}")
+    expect(await wait(d, lambda: k in st and st[k].latest_version == "26.10.0.9" and st[k].current_version == "26.10.0.6", 40), f"Home Assistant zeigt das Update: {st[k].current_version} -> {st[k].latest_version}")
     expect(await wait(d, lambda: st[by["zigbee_netz"]].state is True and st[by["zigbee_kanal"]].state == 15, 10), "Sensoren: verbunden, Kanal 15")
     gh.cut = 15000
     seen, t = [], clock()
@@ -746,7 +746,9 @@ async def part_wecker():
     up = red(m)
     a, pcm = d.mark(), os.path.getsize(d.pcm)
     expect(await wait(d, lambda: json.loads(status())["ringing"] == "ON", 40), "klingelt")
-    r, off = red(m), clock() - asked[0] - 25
+    off = clock() - asked[0] - 25
+    await wait(d, lambda: red(m)[-1] == 32000, 2)       # die Meldung kommt kurz vor der letzten Stufe
+    r = red(m)
     expect(-1 < off < 6 and len(up) > 2 and all(x <= y for x, y in zip(r, r[1:])) and r[-1] == 32000, f"  um 7 Uhr ({off:+.1f} s), vorher wird der Ring in {len(r)} Schritten hell, {len(up)} davon in 6 s: {r}")
     await sleep(6)
     with open(d.pcm, "rb") as f:
@@ -775,6 +777,21 @@ async def part_wecker():
     broker.send("dgw/a1b2c3/wake/stop", "PRESS")
     await sleep(2.5)
     expect(ok and s["wake"] == 3 and json.loads((await web("/status"))[1])["wake"] == 0 and json.loads(status()) == want, "  schlummern und beenden aus Home Assistant")
+    busy, n, end = [True], 0, clock() + 6
+
+    def flood():        # ein Thread liest von der Verbindung, waehrend der des Webservers darauf sendet
+        while busy:
+            broker.send("dgw/a1b2c3/cmd", "nichts")
+            time.sleep(0.003)
+    th = threading.Thread(target=flood, daemon=True)
+    th.start()
+    while clock() < end and not d.crashes():
+        n += 1
+        await web(f"/test/led?r=255&bri={n % 200 + 1}", b"")
+    busy.clear()
+    th.join()
+    expect(n > 20 and await wait(d, lambda: json.loads(broker.got["dgw/a1b2c3/light/state"])["brightness"] == n % 200 + 1, 5), f"  {n}-mal gesendet, waehrend viele Nachrichten kommen")
+    await web("/test/led?on=0", b"")
     for name, sec in (("dog", 4), ("rooster", 5)):
         pcm = os.path.getsize(d.pcm)
         broker.send("dgw/a1b2c3/siren/set", json.dumps({"state": "ON", "tone": name, "volume_level": 0.5}))

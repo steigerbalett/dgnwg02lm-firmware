@@ -30,7 +30,7 @@ make BOARD=DGNWG02LM
 
 ## Fassung
 
-Das ergibt Version 26.10.0.5. Am Gerät laufen die ersten drei Patches. Die Abfrage der Version, die Sendeleistung und die Meldung an den Koordinator (vierter bis siebter Patch) sind dort noch nicht getestet. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
+Das ergibt Version 26.10.0.6. Am Gerät laufen die ersten sieben Patches. Zwei Dinge sind dort noch nicht bestätigt: eine andere Sendeleistung als +10 dBm und die Meldung an den Koordinator, die der Router erst mit dem achten Patch wirklich sendet. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
 
 ## Sendeleistung
 

@@ -1,0 +1,90 @@
+From 840bc1ef6424c4d71de1cec8b791b847871d0d8b Mon Sep 17 00:00:00 2001
+From: steigerbalett <steigerbalett@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 14:23:44 +0000
+Subject: [PATCH] Send the report to the coordinator for real
+
+The regular sign of life was never sent: eZCL_ReportAttribute() refuses
+every attribute that the table of the SDK does not mark as reportable, and
+the device temperature is not marked. The counter for missed answers went
+up although the coordinator could be reached.
+
+Build the report here and hand it to the stack. Version 26.10.0.6.
+---
+ makefile            |  2 +-
+ src/app_heartbeat.c | 39 ++++++++++++++++++++++++++++-----------
+ 2 files changed, 29 insertions(+), 12 deletions(-)
+
+diff --git a/makefile b/makefile
+index a788cf6..859d05b 100644
+--- a/makefile
++++ b/makefile
+@@ -16,7 +16,7 @@ SERIAL_COMMANDS ?= 1
+ CFLAGS += -DSERIAL_COMMANDS=$(SERIAL_COMMANDS)
+ 
+ # Application version
+-VERSION_STRING ?= 26.10.0.5
++VERSION_STRING ?= 26.10.0.6
+ CFLAGS         += -DVERSION_STRING=\"$(VERSION_STRING)\"
+ 
+ # Application build date
+diff --git a/src/app_heartbeat.c b/src/app_heartbeat.c
+index c7745da..25125c6 100644
+--- a/src/app_heartbeat.c
++++ b/src/app_heartbeat.c
+@@ -31,6 +31,7 @@
+ #include "dbg.h"
+ #include "pdum_apl.h"
+ #include "zcl.h"
++#include "zcl_customcommand.h"
+ 
+ #ifndef TRACE_HEARTBEAT
+ #define TRACE_HEARTBEAT FALSE
+@@ -125,18 +126,34 @@ PRIVATE void APP_vSendHeartbeat(void)
+         return;
+     }
+ 
+-    teZCL_Status eStatus = eZCL_ReportAttribute(&sAddress,
+-                                                GENERAL_CLUSTER_ID_DEVICE_TEMPERATURE_CONFIGURATION,
+-                                                E_CLD_DEVTEMPCFG_ATTR_ID_CURRENT_TEMPERATURE,
+-                                                LUMIROUTER_APPLICATION_ENDPOINT,
+-                                                COORDINATOR_ENDPOINT,
+-                                                hAPduInst);
++    /* eZCL_ReportAttribute() cannot be used here: it refuses every attribute that
++     * the table of the SDK does not mark as reportable, and the device temperature
++     * is not marked. */
++    uint16 u16Size = u16ZCL_WriteCommandHeader(hAPduInst,
++                                               eFRAME_TYPE_COMMAND_ACTS_ACCROSS_ENTIRE_PROFILE,
++                                               FALSE, /* not manufacturer specific */
++                                               0U,
++                                               TRUE,  /* from the server to the client */
++                                               FALSE, /* the coordinator may send a default response */
++                                               u8GetTransactionSequenceNumber(),
++                                               E_ZCL_REPORT_ATTRIBUTES);
++
++    u16Size += PDUM_u16APduInstanceWriteNBO(
++        hAPduInst,
++        u16Size,
++        "hbh",
++        E_CLD_DEVTEMPCFG_ATTR_ID_CURRENT_TEMPERATURE,
++        E_ZCL_INT16,
++        sLumiRouter.sDeviceTemperatureConfigurationServerCluster.i16CurrentTemperature);
++
++    /* Releases the buffer when sending has failed. */
++    teZCL_Status eStatus = eZCL_TransmitDataRequest(hAPduInst,
++                                                    u16Size,
++                                                    LUMIROUTER_APPLICATION_ENDPOINT,
++                                                    COORDINATOR_ENDPOINT,
++                                                    GENERAL_CLUSTER_ID_DEVICE_TEMPERATURE_CONFIGURATION,
++                                                    &sAddress);
+     if (eStatus != E_ZCL_SUCCESS) {
+         DBG_vPrintf(TRACE_HEARTBEAT, "Heartbeat: Error status=%x\n", eStatus);
+-
+-        /* The ZCL has already released the buffer when only sending has failed. */
+-        if (eStatus != E_ZCL_ERR_ZTRANSMIT_FAIL) {
+-            PDUM_eAPduFreeAPduInstance(hAPduInst);
+-        }
+     }
+ }
+-- 
+2.43.0
+

@@ -271,7 +271,7 @@ Do this in the web interface and not with the update in Home Assistant, which la
 1. Open **Zigbee > Flash the Zigbee chip** and press "Chip info". If the answer begins with `JN5169, chip ID`, the chip can be reached.
 2. **Tick "Erase the Zigbee network (EEPROM)".** Data of the old firmware is still in there. The tick belongs only to the very first flashing.
 3. Choose the router firmware in one of these two ways:
-   - **From GitHub:** Press "Check now" under **System > Check for updates**. Then the button "Install version 26.10.0.5", or a newer one, is under **Zigbee > Flash the Zigbee chip**. The gateway loads the file by itself and checks its signature.
+   - **From GitHub:** Press "Check now" under **System > Check for updates**. Then the button "Install version 26.10.0.6", or a newer one, is under **Zigbee > Flash the Zigbee chip**. The gateway loads the file by itself and checks its signature.
    - **As a file:** Download `LumiRouter-DGNWG02LM.bin` from the [latest release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases/latest), "Choose file", then "Flash".
 4. Wait 1 to 3 minutes and do not disconnect the power meanwhile. At the end the page says that the router is running, and "Installed" shows the new version.
 5. Permit joining in Zigbee2MQTT or ZHA, then press "Start pairing" under **Pair the router** in the web interface. When it says "connected to the Zigbee network" and a channel, the router is ready.
@@ -288,7 +288,7 @@ The gateway remembers the value and gives it to the router again after every res
 
 The router reports to the coordinator every 4 minutes, that is to Zigbee2MQTT or ZHA. The web interface shows under **Zigbee** whether it answers. If there is no answer twice, the page says for how many minutes it has been missing, and "Zigbee network" in Home Assistant changes to "disconnected".
 
-If it is missing for half an hour, the Zigbee chip restarts by itself. It keeps its network. If you switch the coordinator off for longer, this happens only once. For all this the Zigbee chip needs the router firmware from version 26.10.0.5 on.
+If it is missing for half an hour, the Zigbee chip restarts by itself. It keeps its network. If you switch the coordinator off for longer, this happens only once. For all this the Zigbee chip needs the router firmware from version 26.10.0.6 on.
 
 ### Updating it later
 
@@ -351,6 +351,6 @@ The flash has two places for the firmware, bank A and bank B.
 | Zigbee firmware "newer is ..." | [Install the newest one](#updating-it-later), without "Erase the Zigbee network". This is not urgent as long as the router is running |
 | Zigbee firmware "not recognised" | There is another or a very old firmware on the chip, or none. If "Chip info" shows the chip, [install the router firmware](#9-zigbee-chip) |
 | "Zigbee transmit power" is unknown | The router firmware is older than 26.10.0.4, [install the newest one](#updating-it-later) |
-| Zigbee2MQTT reports the router as offline, but the web interface says "connected" | [Install the newest router firmware](#updating-it-later), from 26.10.0.5 on you see [whether the coordinator answers](#connection-to-the-coordinator). If it does not, it is mostly the radio link: place the gateway differently, put a router in between or raise the [transmit power](#transmit-power) |
+| Zigbee2MQTT reports the router as offline, but the web interface says "connected" | [Install the newest router firmware](#updating-it-later), from 26.10.0.6 on you see [whether the coordinator answers](#connection-to-the-coordinator). If it does not, it is mostly the radio link: place the gateway differently, put a router in between or raise the [transmit power](#transmit-power) |
 | The router finds no network | Is joining still permitted in Zigbee2MQTT or ZHA? It ends there after a few minutes. The router tries again every 10 seconds |
 | The ST-Link does not find the chip | Hold the reset wire against GND for a moment and start the script again right away, see [section 5](#5-flashing-the-initial-version). GND on both devices? SWDIO and SWCLK swapped? 3.3 V measured at pin 2? |

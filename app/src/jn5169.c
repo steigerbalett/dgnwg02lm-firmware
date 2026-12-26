@@ -611,6 +611,8 @@ const char *jn_net(int *channel)
 		set_power(known, dbm);
 		find_version(strcmp(ret, "old") != 0);
 		set_net(!strcmp(ret, "old") ? -1 : *channel != 0, *channel);
+		if (!strcmp(version, "26.10.0.5"))	/* never sends its report */
+			ack = -1;
 		set_quiet(ack < ACK_LOST ? (ack < 0 ? -1 : 0) : ack * ACK_MINUTES);
 		want_power();
 	} else if (silent < 3 && ++silent == 3) {	/* not just starting */
