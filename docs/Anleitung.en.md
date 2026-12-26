@@ -121,8 +121,6 @@ You find these entities there:
 
 Disabled at first are Wi-Fi signal, Uptime, Wi-Fi interruptions, Last restart (the reason for it), Zigbee firmware, Zigbee network and Zigbee channel. You can enable them there one by one.
 
-If you added the gateway with a version before 0.9.3, the entities keep their German IDs, for example `light.xiaomi_gateway_2_licht`. You only have to change automations that choose a sound or the alarm days with `select.select_option`: they now need the English name, for example `Fire` instead of `Feuer`.
-
 ```yaml
 # announcement
 action: tts.speak
@@ -151,15 +149,12 @@ data:
   duration: 10        # seconds
   brightness: 100
 ```
-
-Before 0.9.3 the actions were called `ton_abspielen` and `licht_signal`. These names still work, also with the German words for sounds, colours and effects.
-
 For the speech output the gateway loads the sound from Home Assistant. The address for it is under **Settings > System > Network**:
 
 - Without https Home Assistant first takes the URL for the local network.
 - With https it first takes the one for the internet. It then skips IP addresses, so enter a name, for example `https://homeassistant.local:8123`. Home Assistant has to reach the address itself too, otherwise you hear nothing. If in doubt, leave the field for the internet empty.
 
-If the gateway cannot reach this address, from version 0.9.3 on it tries the one Home Assistant connects from. `https://` works too, also with a certificate of your own. The TLS profile must not allow only TLS 1.3 ("Modern v6"), the gateway cannot do that.
+If the gateway cannot reach this address, it tries the one Home Assistant connects from. `https://` works too, also with a certificate of your own. The TLS profile must not allow only TLS 1.3 ("Modern v6"), the gateway cannot do that.
 
 ### Over MQTT
 
@@ -299,8 +294,6 @@ With the Zigbee chip the writing takes one to two minutes, the router is off for
 ### By hand
 
 Web interface, **System > Firmware update**, choose the new `dgw-<version>.bin`, "Install". The gateway checks the file, writes it into the bank that is not running, verifies everything and only then restarts.
-
-Is a version before 0.8 still running on the gateway? Then first read "Earlier versions" in the [README](../README.en.md#earlier-versions).
 
 ### From an address of your own
 

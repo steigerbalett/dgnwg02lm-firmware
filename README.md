@@ -14,10 +14,6 @@ Der LED-Ring wird zur Lampe, der Lautsprecher zur Sirene und spricht Ansagen, de
 - **[Router-Firmware für den Zigbee-Chip](zigbee/README.md)**
 - **[Änderungen](CHANGELOG.md)**
 
-## Stand
-
-Am Gerät bestätigt sind mit 0.8.x Start, WLAN, Weboberfläche, Ton und die Messung am Lichtsensor. Alles andere läuft als fertiger ARM-Code im Emulator, die Updates von GitHub gegen einen nachgebauten Server. Am Gerät ist das noch nicht geprüft.
-
 ## Funktionen
 
 - **Licht:** RGB-Ring mit Dauerlicht, Blinken, Schnelles Blinken, Flash, Pulsieren, SOS und Regenbogen. Der Zustand übersteht einen Neustart
@@ -73,12 +69,6 @@ Die Firmware spricht die "native API" von ESPHome (Port 6053) und meldet sich pe
 Die Initial-Version lässt sich ebenfalls im Browser einspielen. Nötig ist das nur für den Umstieg von einer sehr alten Fassung, siehe unten.
 
 Beide Dateien enthalten auch die Firmware des WLAN-Chips. Neue Fassungen davon kommen also mit einem normalen Update. Der Zigbee-Chip hat eine eigene Firmware, die [Router-Firmware](docs/Anleitung.md#9-zigbee-chip) (`LumiRouter-DGNWG02LM.bin`). Das Gateway schreibt sie auf den Chip, das Gehäuse bleibt zu.
-
-## Frühere Versionen
-
-0.1.0 bis 0.7.8 waren private Fassungen. Sie brauchten ein anderes Marvell-SDK, das ohne Lizenzdatei verteilt wurde. Ihr Code und ihre fertigen Dateien sind deshalb nicht in diesem Repo. **Hast du noch eine `dgw-0.7.x.bin` oder ältere, gib sie bitte nicht weiter.**
-
-Von diesen Fassungen und von 0.8.0 aus geht das Update direkt im Browser, die Einstellungen bleiben. Nur eine Firmware über 600 KB lehnen sie ab. Spiel dann zuerst `dgw-initial-<Version>.bin` ein, sie schafft den Platz. Zurzeit ist keine Firmware so groß.
 
 ## Bauen (Linux oder WSL)
 

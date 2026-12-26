@@ -119,8 +119,6 @@ Alles heißt dort englisch:
 
 Zuerst deaktiviert sind Wi-Fi signal, Uptime, Wi-Fi interruptions (WLAN-Abbrüche), Last restart (Grund des letzten Neustarts), Zigbee firmware, Zigbee network und Zigbee channel. Sie lassen sich dort einzeln einschalten.
 
-Hast du das Gateway schon mit einer Fassung vor 0.9.3 hinzugefügt, behalten die Entitäten ihre IDs, zum Beispiel `light.xiaomi_gateway_2_licht`. Ändern musst du nur Automationen, die mit `select.select_option` einen Ton oder die Wecktage auswählen: Dort gilt jetzt der englische Name, zum Beispiel `Fire` statt `Feuer`.
-
 ```yaml
 # Ansage
 action: tts.speak
@@ -150,14 +148,12 @@ data:
   brightness: 100
 ```
 
-Die Aktionen hießen vor 0.9.3 `ton_abspielen` und `licht_signal`. Diese Namen gelten weiter, auch mit den deutschen Bezeichnungen für Töne, Farben und Effekte.
-
 Für die Sprachausgabe lädt das Gateway den Ton von Home Assistant. Die Adresse dafür steht unter **Einstellungen > System > Netzwerk**:
 
 - Ohne https nimmt Home Assistant zuerst die URL für das lokale Netzwerk.
 - Mit https nimmt es zuerst die für das Internet. IP-Adressen überspringt es dann, trag also einen Namen ein, zum Beispiel `https://homeassistant.local:8123`. Home Assistant muss die Adresse auch selbst erreichen, sonst bleibt es still. Im Zweifel lass das Feld für das Internet leer.
 
-Erreicht das Gateway diese Adresse nicht, versucht es ab Version 0.9.3 die, von der aus sich Home Assistant mit ihm verbindet. `https://` geht auch mit eigenem Zertifikat. Das TLS-Profil darf nicht nur TLS 1.3 erlauben ("Modern v6"), das kann das Gateway nicht.
+Erreicht das Gateway diese Adresse nicht, versucht es die von der aus sich Home Assistant mit ihm verbindet. `https://` geht auch mit eigenem Zertifikat. Das TLS-Profil darf nicht nur TLS 1.3 erlauben ("Modern v6"), das kann das Gateway nicht.
 
 ### Über MQTT
 

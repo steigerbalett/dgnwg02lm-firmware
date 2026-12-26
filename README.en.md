@@ -16,10 +16,6 @@ The LED ring becomes a lamp, the speaker becomes a siren and speaks announcement
 
 The source code, its comments and the output of the scripts are in German.
 
-## State
-
-Confirmed on the device with 0.8.x: start, Wi-Fi, web interface, sound and the measurement of the light sensor. Everything else runs as finished ARM code in an emulator, the updates from GitHub against a replica of the server. That has not been checked on the device yet.
-
 ## Functions
 
 - **Light:** RGB ring with steady light, blink, fast blink, flash, pulse, SOS and rainbow. The state survives a restart
@@ -75,12 +71,6 @@ The firmware speaks the "native API" of ESPHome (port 6053) and announces itself
 The initial version can be installed in the browser as well. This is only necessary when you come from a very old version, see below.
 
 Both files also contain the firmware of the Wi-Fi chip, so new versions of it come with a normal update. The Zigbee chip has a firmware of its own, the [router firmware](docs/Anleitung.en.md#9-zigbee-chip) (`LumiRouter-DGNWG02LM.bin`). The gateway writes it to the chip, the case stays closed.
-
-## Earlier versions
-
-0.1.0 to 0.7.8 were private versions. They needed another Marvell SDK that was distributed without a licence file. That is why their code and their finished files are not in this repo. **If you still have a `dgw-0.7.x.bin` or older, please do not pass it on.**
-
-From these versions and from 0.8.0 the update works directly in the browser, the settings are kept. They only refuse a firmware of more than 600 KB. In that case install `dgw-initial-<version>.bin` first, it makes room. At present no firmware is that large.
 
 ## Building (Linux or WSL)
 
