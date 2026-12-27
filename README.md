@@ -61,6 +61,62 @@ Die Firmware spricht die "native API" von ESPHome (Port 6053) und meldet sich pe
 - **Aktionen:** `esphome.dgw_<id>_play_sound` (`sound`, `duration`, `volume`) und `esphome.dgw_<id>_light_signal` (`color`, `effect`, `duration`, `brightness`). Die Namen von vor 0.9.3, `ton_abspielen` und `licht_signal`, gelten weiter
 - **Verschlüsselung:** `Noise_NNpsk0_25519_ChaChaPoly_SHA256`. Home Assistant vergibt den Schlüssel beim ersten Verbinden selbst
 
+### Töne mit Auswahlliste abspielen
+
+Die Aktion `play_sound` hat für den Ton nur ein Textfeld. Home Assistant zeigt bei Aktionen von ESPHome-Geräten keine Auswahlliste an, das Gateway kann das nicht ändern. Mit Auswahlliste geht es auf zwei Wegen:
+
+**Mit den Entitäten des Gateways:** Bei "Sound" den Ton auswählen, dann "Siren" einschalten. Ausschalten beendet den Ton. Dauer und Lautstärke sind die üblichen. In einer Automation sind das die Aktionen `select.select_option` und `switch.turn_on`.
+
+**Mit einem Skript:** Ton, Dauer und Lautstärke stehen dann in einer Aktion. In Home Assistant unter **Einstellungen > Automatisierungen & Szenen > Skripte** ein neues Skript anlegen, "In YAML bearbeiten" wählen und das hier einfügen:
+
+```yaml
+alias: Gateway Sound abspielen
+icon: mdi:bullhorn
+mode: restart
+fields:
+  sound:
+    name: Sound
+    required: true
+    default: Doorbell
+    selector:
+      select:
+        mode: dropdown
+        custom_value: true  # eigene Töne lassen sich eintippen
+        options:
+          - Alarm
+          - Fire
+          - Siren
+          - Fast siren
+          - Two-tone horn
+          - Beep
+          - Alarm clock
+          - Doorbell
+          - Knock on the door
+          - Barking dog
+          - Crowing rooster
+          - Gong
+          - Reminder
+          - Confirmation
+  duration:
+    name: Dauer (0 = wie üblich)
+    default: 0
+    selector:
+      number: {min: 0, max: 600, unit_of_measurement: s}
+  volume:
+    name: Lautstärke (-1 = wie eingestellt)
+    default: -1
+    selector:
+      number: {min: -1, max: 100, unit_of_measurement: "%"}
+sequence:
+  - action: esphome.dgw_a1b2c3_play_sound  # a1b2c3 = Geräte-ID aus der Übersicht des Gateways
+    data:
+      sound: "{{ sound }}"
+      duration: "{{ duration | default(0) | int }}"
+      volume: "{{ volume | default(-1) | int }}"
+```
+
+Danach steht das Skript in Automationen als Aktion zur Verfügung. Bei mehreren Gateways braucht jedes sein eigenes Skript mit seiner Geräte-ID.
+
 ## Flashen in zwei Stufen
 
 1. **Initial-Version** (`dgw-initial-<Version>.bin`): einmal per SWD, dafür muss das Gateway geöffnet werden. Sie richtet das WLAN ein und nimmt Updates an, mehr nicht.

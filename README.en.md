@@ -63,6 +63,62 @@ The firmware speaks the "native API" of ESPHome (port 6053) and announces itself
 - **Actions:** `esphome.dgw_<id>_play_sound` (`sound`, `duration`, `volume`) and `esphome.dgw_<id>_light_signal` (`color`, `effect`, `duration`, `brightness`). The names from before 0.9.3, `ton_abspielen` and `licht_signal`, still work
 - **Encryption:** `Noise_NNpsk0_25519_ChaChaPoly_SHA256`. Home Assistant assigns the key by itself when it connects for the first time
 
+### Playing sounds with a drop-down list
+
+The action `play_sound` only has a text field for the sound. Home Assistant shows no drop-down list for actions of ESPHome devices, the gateway cannot change that. There are two ways to get a list:
+
+**With the entities of the gateway:** Choose the sound in "Sound", then switch on "Siren". Switching it off ends the sound. Duration and volume are the usual ones. In an automation these are the actions `select.select_option` and `switch.turn_on`.
+
+**With a script:** Sound, duration and volume are then in one action. In Home Assistant create a new script under **Settings > Automations & scenes > Scripts**, choose "Edit in YAML" and paste this:
+
+```yaml
+alias: Play gateway sound
+icon: mdi:bullhorn
+mode: restart
+fields:
+  sound:
+    name: Sound
+    required: true
+    default: Doorbell
+    selector:
+      select:
+        mode: dropdown
+        custom_value: true  # type in the name of your own sounds
+        options:
+          - Alarm
+          - Fire
+          - Siren
+          - Fast siren
+          - Two-tone horn
+          - Beep
+          - Alarm clock
+          - Doorbell
+          - Knock on the door
+          - Barking dog
+          - Crowing rooster
+          - Gong
+          - Reminder
+          - Confirmation
+  duration:
+    name: Duration (0 = as usual)
+    default: 0
+    selector:
+      number: {min: 0, max: 600, unit_of_measurement: s}
+  volume:
+    name: Volume (-1 = as set)
+    default: -1
+    selector:
+      number: {min: -1, max: 100, unit_of_measurement: "%"}
+sequence:
+  - action: esphome.dgw_a1b2c3_play_sound  # a1b2c3 = device ID from the overview of the gateway
+    data:
+      sound: "{{ sound }}"
+      duration: "{{ duration | default(0) | int }}"
+      volume: "{{ volume | default(-1) | int }}"
+```
+
+After that the script is available as an action in automations. With several gateways each one needs its own script with its device ID.
+
 ## Flashing in two stages
 
 1. **Initial version** (`dgw-initial-<version>.bin`): once over SWD, for this the gateway has to be opened. It sets up the Wi-Fi and accepts updates, nothing more.
