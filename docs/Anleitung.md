@@ -116,9 +116,10 @@ Alles heißt dort englisch:
 | Restart | Neustart |
 | Firmware, Zigbee firmware | Updates für das Gateway und den Zigbee-Chip |
 | Zigbee transmit power | [Sendeleistung](#sendeleistung) des Zigbee-Chips |
+| Zigbee chip | [Zigbee-Chip ein und aus](#zigbee-chip-ausschalten) |
 | Alarm ... | der [Wecker](#wecker) |
 
-Zuerst deaktiviert sind Wi-Fi signal, Uptime, Wi-Fi interruptions (WLAN-Abbrüche), Last restart (Grund des letzten Neustarts), Zigbee firmware, Zigbee network und Zigbee channel. Sie lassen sich dort einzeln einschalten.
+Zuerst deaktiviert sind Wi-Fi signal, Uptime, Wi-Fi interruptions (WLAN-Abbrüche), Last restart (Grund des letzten Neustarts), Zigbee firmware, Zigbee network, Zigbee channel und der Schalter "Zigbee chip". Sie lassen sich dort einzeln einschalten.
 
 Hast du mehrere Gateways, gib jedem unter **Einstellungen > Name** einen eigenen Namen, zum Beispiel "Gateway Flur". Er steht oben in der Weboberfläche, und Home Assistant übernimmt ihn für das Gerät, auch über MQTT. Die Entitäten behalten ihre IDs. Vergibst du den Namen vor dem Hinzufügen, steht er auch in den IDs, zum Beispiel `light.gateway_flur_light`. Hast du das Gerät in Home Assistant selbst umbenannt, gilt dort weiter dein Name. Das Gateway erfährt davon nichts, trag ihn dort einmal selbst ein.
 
@@ -289,6 +290,24 @@ Der Router meldet sich alle 4 Minuten beim Koordinator, also bei Zigbee2MQTT ode
 
 Fehlt sie eine halbe Stunde lang, startet der Zigbee-Chip von selbst neu. Sein Netz behält er dabei. Schaltest du den Koordinator länger ab, passiert das nur einmal. Für all das braucht der Zigbee-Chip die Router-Firmware ab Version 26.10.0.6.
 
+### Zigbee-Chip ausschalten
+
+Nutzt du das Gateway nur als Lautsprecher, Licht oder Wecker, schalte den Chip unter **Zigbee > Zigbee-Chip** aus. In Home Assistant geht das mit dem Schalter "Zigbee chip", der dort zuerst deaktiviert ist. Das Gateway hält den Chip dann im Reset: Sein Programm läuft nicht, er sendet und empfängt nichts. Licht, Ton, Wecker und Home Assistant laufen ohne ihn weiter.
+
+Die Einstellung gilt auch nach einem Neustart. Nur in den ersten Augenblicken, bis das Gateway sie gelesen hat, kann der Chip kurz laufen. Seine Firmware und sein Netz behält er. Schaltest du ihn wieder ein, ist er ohne Anlernen zurück im selben Netz.
+
+Solange er aus ist, müssen sich Zigbee-Geräte, die über dieses Gateway verbunden waren, einen anderen Weg suchen. Das kann dauern, und manche musst du neu anlernen. Zigbee2MQTT oder ZHA zeigen den Router als offline. Soll er für immer aus bleiben, entferne ihn dort.
+
+### Andere Zigbee-Netze
+
+Der Router stört andere Zigbee-Netze im Normalfall nicht. Er hört vor dem Senden, ob der Kanal frei ist, und sendet selbst nur wenig. Darauf solltest du achten:
+
+- **Nicht angelernt:** Ohne Netz sucht der Router alle 12 Sekunden auf allen 16 Kanälen, und die Router und Koordinatoren in der Nähe antworten ihm. Das belegt nur wenige Tausendstel der Sendezeit. Er tritt aber jedem Netz bei, das gerade zum Anlernen offen ist, auch dem eines Nachbarn oder eines anderen Gateways bei dir. Lerne ihn also an oder schalte ihn aus.
+- **Nah am Koordinator:** Steht das Gateway direkt neben dem Zigbee-Stick eines anderen Netzes, kann es dessen Empfang stören. Halte mindestens einen Meter Abstand oder stell die [Sendeleistung](#sendeleistung) niedriger.
+- **Gleicher Kanal:** Zwei Zigbee-Netze auf demselben Kanal teilen sich die Sendezeit. Nimm für jedes einen eigenen.
+
+Das WLAN des Gateways funkt ebenfalls bei 2,4 GHz. Es bleibt an, auch wenn der Zigbee-Chip aus ist.
+
 ### Später aktualisieren
 
 Neue Fassungen findet das Gateway selbst, siehe [Updates](#10-updates). Lass den Haken bei "Zigbee-Netz löschen (EEPROM)" dann weg: Der Router behält sein Netz und muss nicht neu angelernt werden.
@@ -351,6 +370,7 @@ Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
 | Zigbee-Firmware "nicht erkannt" | Auf dem Chip ist eine andere oder sehr alte Firmware, oder keine. Zeigt "Chip-Info" den Chip an, die [Router-Firmware aufspielen](#9-zigbee-chip) |
 | "Zigbee transmit power" ist unbekannt | Die Router-Firmware ist älter als 26.10.0.4, die [neueste einspielen](#später-aktualisieren) |
 | Zigbee2MQTT meldet den Router als offline, die Weboberfläche zeigt aber "verbunden" | Die [neueste Router-Firmware einspielen](#später-aktualisieren), ab 26.10.0.6 siehst du, [ob der Koordinator antwortet](#verbindung-zum-koordinator). Tut er das nicht, liegt es meist an der Funkstrecke: das Gateway anders aufstellen, einen Router dazwischen setzen oder die [Sendeleistung](#sendeleistung) erhöhen |
+| Zigbee-Chip "ausgeschaltet" | Unter **Zigbee > Zigbee-Chip** wieder [einschalten](#zigbee-chip-ausschalten) |
 | Der Router findet kein Netz | Ist das Anlernen in Zigbee2MQTT oder ZHA noch eingeschaltet? Es endet dort nach einigen Minuten. Der Router sucht alle 10 Sekunden weiter |
 | ST-Link findet den Chip nicht | Reset-Kabel kurz an GND halten und das Skript gleich noch einmal starten, siehe [Abschnitt 5](#5-initial-version-flashen). GND an beiden Geräten? SWDIO und SWCLK vertauscht? 3,3 V an Pin 2 gemessen? |
 

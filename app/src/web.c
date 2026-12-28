@@ -450,8 +450,8 @@ static void h_status(int fd)
 	n += jstr(js + n, sizeof(js) - n, cfg.ntp);
 	n += snprintf(js + n, sizeof(js) - n, ",\"tz\":");
 	n += jstr(js + n, sizeof(js) - n, cfg.tz);
-	n += snprintf(js + n, sizeof(js) - n, ",\"zb_dbm\":%d,\"dev_name\":",
-		      cfg.zb_dbm);
+	n += snprintf(js + n, sizeof(js) - n, ",\"zb_dbm\":%d,\"zb_on\":%d,"
+		      "\"dev_name\":", cfg.zb_dbm, cfg.zb_on);
 	n += jstr(js + n, sizeof(js) - n, cfg.dev_name);
 	n += snprintf(js + n, sizeof(js) - n, ",\"hostname\":\"%s\"},"
 		      "\"host\":\"%s\",\"host_def\":\"%s\"", cfg.hostname,
@@ -549,7 +549,8 @@ static void h_config(struct req *r)
 		{ "wk_vol", &cfg.wk_vol, 0, 100 },
 		{ "wk_light", &cfg.wk_light, 0, WAKE_LIGHT },
 		{ "wk_snooze", &cfg.wk_snooze, 0, WAKE_SNOOZE },
-		{ "zb_dbm", &cfg.zb_dbm, JN_DBM_MIN, JN_DBM_MAX } };
+		{ "zb_dbm", &cfg.zb_dbm, JN_DBM_MIN, JN_DBM_MAX },
+		{ "zb_on", &cfg.zb_on, 0, 1 } };
 	static const struct { const char *key, *name; int max; } text[] = {
 		{ "mqtt_host", "Der MQTT-Server", CFG_STR },
 		{ "mqtt_user", "Der MQTT-Benutzer", CFG_STR },
@@ -558,7 +559,7 @@ static void h_config(struct req *r)
 		{ "ntp", "Der Zeitserver", CFG_STR },
 		{ "dev_name", "Der Name", CFG_NAME } };
 	int restart = 0, n, relist = 0, git = cfg.upd_git;
-	int renamed = 0, dbm = cfg.zb_dbm;
+	int renamed = 0, dbm = cfg.zb_dbm, on = cfg.zb_on;
 	unsigned i;
 
 	if (read_small_body(r) < 0) {
@@ -674,6 +675,8 @@ static void h_config(struct req *r)
 		ha_name_changed();
 	if (dbm != cfg.zb_dbm)
 		jn_power_set(cfg.zb_dbm);
+	if (on != cfg.zb_on)
+		jn_set_on(cfg.zb_on);
 	if (!form_get((char *)body, "wk_time", v, sizeof(v)))
 		wake_changed();
 	if (restart) {

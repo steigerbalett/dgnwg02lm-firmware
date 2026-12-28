@@ -1147,6 +1147,8 @@ class World:
                 self.log(k, bytes(self.flash))
             elif k == "zigbee-flash":
                 self.log(k, bytes(self.zigbee.flash))
+            elif k == "zigbee-pins":
+                self.log(k, tuple(self.zigbee.pins))
             elif k == "zigbee-ack":
                 self.zigbee.ack = v
             elif k == "zigbee-fehler":

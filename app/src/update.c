@@ -155,10 +155,16 @@ void update_moved(const char *to)
 
 /* ---- what the others want to know ---- */
 
+/* nothing to look for and nothing to install then */
+static int switched_off(int what)
+{
+	return what == UPD_ZIGBEE && !cfg.zb_on;
+}
+
 /* a Zigbee chip after a failed update: older than everything */
 const char *update_installed(int what)
 {
-	return what == UPD_GW ? DGW_VERSION :
+	return what == UPD_GW ? DGW_VERSION : switched_off(what) ? "" :
 	       jn_empty() ? "0" : jn_version();
 }
 
@@ -167,7 +173,7 @@ int update_available(int what)
 {
 	const char *have = update_installed(what);
 
-	return at[what].latest[0] &&
+	return at[what].latest[0] && !switched_off(what) &&
 	       (!have[0] || ver_newer(at[what].latest, have));
 }
 
@@ -178,7 +184,8 @@ const char *update_latest(int what)
 
 const char *update_result(int what)
 {
-	return at[what].result;
+	return switched_off(what) ? "Der Zigbee-Chip ist ausgeschaltet" :
+	       at[what].result;
 }
 
 int update_percent(int what)
@@ -348,8 +355,8 @@ static int zb_install(char *msg, int len)
 {
 	int i, rc;
 
-	for (i = 1; (rc = zb_write(msg, len)) < 0 && jn_empty() && i < TRIES;
-	     i++) {
+	for (i = 1; (rc = zb_write(msg, len)) < 0 && jn_empty() && cfg.zb_on &&
+	     i < TRIES; i++) {
 		wmprintf("[update] %s\r\n", msg);
 		reboot_hold = 1;
 		os_thread_sleep(os_msec_to_ticks(TRY_MS));
@@ -470,7 +477,7 @@ void update_step(uint32_t now)
 		return;
 	}
 	for (i = 0; i < UPD_N; i++) {
-		if (!update_url(i)[0])
+		if (!update_url(i)[0] || switched_off(i))
 			continue;
 		if (!at[i].next_at)
 			at[i].next_at = (now + FIRST_MS) | 1;

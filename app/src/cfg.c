@@ -158,6 +158,7 @@ void cfg_load(void)
 	cfg.wk_from = get_int("wk_from", 0);
 	cfg.zb_dbm = cfg_int(get_int("zb_dbm", JN_DBM_MAX), JN_DBM_MIN,
 			     JN_DBM_MAX);
+	cfg.zb_on = get_int("zb_on", 1) != 0;
 	get_key();
 	if (cfg.mqtt_port <= 0 || cfg.mqtt_port > 65535)
 		cfg.mqtt_port = 1883;
@@ -211,6 +212,7 @@ void cfg_save(void)
 	set_int("lux_raw", cfg.lux_raw);
 	set_int("lux_ref", cfg.lux_ref);
 	set_int("zb_dbm", cfg.zb_dbm);
+	set_int("zb_on", cfg.zb_on);
 }
 
 /* An empty value counts as not set. What belongs to the hardware or to the
@@ -225,7 +227,7 @@ void cfg_factory(void)
 		"upd_zb", "btn_stop", "btn_light", "lux_raw", "lux_ref",
 		"api_key", "led", "tz", "night_lx", "upd_git", "ntp", "wk_on",
 		"wk_time", "wk_days", "wk_tone", "wk_vol", "wk_light",
-		"wk_snooze", "wk_from", "zb_dbm", "dev_name" };
+		"wk_snooze", "wk_from", "zb_dbm", "dev_name", "zb_on" };
 	unsigned i;
 
 	for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
@@ -244,6 +246,12 @@ void cfg_set_zb_dbm(int v)
 {
 	cfg.zb_dbm = cfg_int(v, JN_DBM_MIN, JN_DBM_MAX);
 	set_int("zb_dbm", cfg.zb_dbm);
+}
+
+void cfg_set_zb_on(int v)
+{
+	cfg.zb_on = v != 0;
+	set_int("zb_on", cfg.zb_on);
 }
 
 void cfg_set_confirmed(int v)

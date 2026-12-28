@@ -27,7 +27,7 @@ The source code, its comments and the output of the scripts are in German.
 - **Web interface:** in German and English, with light, sound, alarm clock, Zigbee, settings, updates, password protection, backup of the settings and factory settings
 - **Wi-Fi:** setup Wi-Fi with captive portal, which also opens when your own Wi-Fi is gone for a longer time. The hostname and the name of the device can be changed
 - **Updates:** The gateway finds new releases on GitHub by itself, for itself and for the Zigbee chip, and installs them when you tell it to, with a checked signature. Also as a file in the browser. Two banks, a check before switching, automatic fallback to the previous firmware
-- **Zigbee:** The JN5169 can be flashed and paired in the web interface. Its router firmware is ready-made in every release, the transmit power can be set. The router reports to the coordinator regularly, the web interface shows whether it answers
+- **Zigbee:** The JN5169 can be flashed and paired in the web interface. Its router firmware is ready-made in every release, the transmit power can be set. The router reports to the coordinator regularly, the web interface shows whether it answers. If you do not need Zigbee, you can turn the chip off completely
 - **Optional, off at first:** night mode by brightness, warning when Wi-Fi or Home Assistant fail
 - **Initial version:** only Wi-Fi setup and update, for the first flashing over SWD
 
@@ -209,7 +209,7 @@ python3 tests/test_docs.py
 
 `app/src/layout.c` enlarges them before installing. A tone of your own in the first place moves to a free one.
 
-The settings are in the psm under the module `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz, ntp, wk_on, wk_time, wk_days, wk_tone, wk_vol, wk_light, wk_snooze, wk_from, zb_dbm, dev_name). The Wi-Fi data is in the module `network`.
+The settings are in the psm under the module `dgw` (mqtt_host, mqtt_port, mqtt_user, mqtt_pass, web_pass, api_key, ha_direct, hostname, volume2, led, led_rgb_ord, night, night_lx, night_led, night_vol, warn, warn_wlan, warn_ha, warn_sec, warn_tone, setup_auto, setup_tmp, upd_git, btn_stop, btn_light, lux_raw, lux_ref, btn_idle, confirmed, bootcnt, rollback, tz, ntp, wk_on, wk_time, wk_days, wk_tone, wk_vol, wk_light, wk_snooze, wk_from, zb_dbm, zb_on, dev_name). The Wi-Fi data is in the module `network`.
 
 ## Licence and source
 

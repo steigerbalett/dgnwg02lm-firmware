@@ -2,6 +2,11 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.9
+
+- **Zigbee-Chip ausschalten:** Wer das Gateway nur als Lautsprecher, Licht oder Wecker nutzt, schaltet den Zigbee-Chip unter **Zigbee > Zigbee-Chip** ganz aus. Er sendet und empfängt dann nichts mehr, auch nach einem Neustart. Seine Firmware und sein Netz behält er. In Home Assistant gibt es dafür den Schalter "Zigbee chip", direkt und über MQTT. Er ist dort zuerst deaktiviert
+- **Anleitung:** Der neue Abschnitt "Andere Zigbee-Netze" beschreibt, wann der Router andere Netze stören kann und was dagegen hilft
+
 ## 0.9.8
 
 - **Der Router meldet sich jetzt wirklich beim Koordinator:** Die Router-Firmware 26.10.0.5 hat ihre Meldung alle 4 Minuten nie gesendet. Die Weboberfläche zeigte deshalb zum Beispiel "der Koordinator antwortet seit 8 Minuten nicht", und "Zigbee network" in Home Assistant ging auf "getrennt", obwohl die Verbindung in Ordnung war. Blieb es zwischen Router und Koordinator eine halbe Stunde lang still, konnte der Zigbee-Chip ohne Grund neu starten. Ab Router-Firmware 26.10.0.6 kommt die Meldung an. Der Router behält sein Netz und muss nicht neu angelernt werden

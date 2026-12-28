@@ -92,6 +92,7 @@ struct dgw_cfg {
 	int wk_snooze;		/* minutes, 0 = the button ends it */
 	uint32_t wk_from;	/* alarms before this time are over */
 	int zb_dbm;		/* transmit power of the Zigbee chip */
+	int zb_on;		/* 0 = the Zigbee chip is switched off */
 };
 extern struct dgw_cfg cfg;
 void cfg_load(void);
@@ -101,6 +102,7 @@ void cfg_set_volume(int v);
 void cfg_lux(int raw, int ref);	/* 0, 0 = none */
 void cfg_set_confirmed(int v);
 void cfg_set_zb_dbm(int v);
+void cfg_set_zb_on(int v);
 void cfg_wake(void);		/* stores the alarm clock */
 void cfg_wake_from(uint32_t t);
 int cfg_set_api_key(const uint8_t *key);
@@ -329,7 +331,7 @@ void button_event(const char *type);	/* in api.c */
 
 /* ---- jn5169.c ---- */
 void jn_init(void);
-void jn_run(void);
+void jn_set_on(int on);		/* 0 = stays in reset, no radio at all */
 int jn_flash_begin(uint32_t total, int erase_eeprom, char *msg, int msglen);
 int jn_flash_data(const uint8_t *data, uint32_t len, char *msg, int msglen);
 int jn_flash_end(char *msg, int msglen);

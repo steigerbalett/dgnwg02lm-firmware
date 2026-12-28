@@ -1,5 +1,5 @@
 /* erzeugt von tools/make_page.py aus app/web/, nicht von Hand aendern */
-#define TEXTS 142
+#define TEXTS 144
 #define VALUES 5
 static const char *const texts[TEXTS][2] = {
 { "Gerade wird ein Update installiert",
@@ -124,6 +124,10 @@ static const char *const texts[TEXTS][2] = {
   "The file from GitHub is not newer" },
 { "nicht erkannt",
   "not recognised" },
+{ "ausgeschaltet",
+  "off" },
+{ "Der Zigbee-Chip ist ausgeschaltet",
+  "The Zigbee chip is turned off" },
 { "JN5169 ist beschaeftigt",
   "The JN5169 is busy" },
 { "UART1 nicht verfuegbar",

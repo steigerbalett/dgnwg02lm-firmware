@@ -2,6 +2,11 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.9
+
+- **Turning off the Zigbee chip:** If you use the gateway only as a speaker, light or alarm clock, you can turn the Zigbee chip off completely under **Zigbee > Zigbee chip**. It then sends and receives nothing any more, also after a restart. It keeps its firmware and its network. Home Assistant has the switch "Zigbee chip" for this, directly and over MQTT. It is disabled there at first
+- **Guide:** The new section "Other Zigbee networks" describes when the router can disturb other networks and what helps against it
+
 ## 0.9.8
 
 - **The router now really reports to the coordinator:** The router firmware 26.10.0.5 never sent its report every 4 minutes. The web interface therefore showed for example "the coordinator has not answered for 8 minutes", and "Zigbee network" in Home Assistant changed to "disconnected", although the connection was fine. When the router and the coordinator had nothing to say to each other for half an hour, the Zigbee chip could restart for no reason. From router firmware 26.10.0.6 on the report arrives. The router keeps its network and does not have to be paired again

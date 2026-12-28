@@ -25,7 +25,7 @@ int lwip_socket(int a, int b, int c) { return -1; } int lwip_setsockopt(int fd, 
 int lwip_bind(int fd, struct sockaddr *a, int n) { return 0; } int lwip_listen(int fd, int n) { return 0; }
 int lwip_accept(int fd, struct sockaddr *a, socklen_t *l) { return real_accept(fd); } int lwip_close(int fd) { return close(fd); }
 #include "stubs_alive.h"
-struct dgw_cfg cfg = { .setup_auto = 1, .night_lx = 10, .night_led = 20, .night_vol = 40, .warn_wlan = 60, .warn_ha = 600, .warn_sec = 10, .warn_tone = "alarm", .mqtt_host = "192.168.1.10", .mqtt_port = 1883, .mqtt_user = "gateway", .led_order = 1, .volume = 60, .api_key_set = 1, .confirmed = 1, .btn_stop = 1 };
+struct dgw_cfg cfg = { .setup_auto = 1, .night_lx = 10, .night_led = 20, .night_vol = 40, .warn_wlan = 60, .warn_ha = 600, .warn_sec = 10, .warn_tone = "alarm", .mqtt_host = "192.168.1.10", .mqtt_port = 1883, .mqtt_user = "gateway", .led_order = 1, .volume = 60, .api_key_set = 1, .confirmed = 1, .btn_stop = 1, .zb_on = 1 };
 volatile int lux_value = 214; static unsigned long boot; static int reboot_ms;
 unsigned long host_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000UL + t.tv_nsec / 1000000 - boot; }
 void os_thread_sleep(unsigned long t) {} void pm_reboot_soc(void) {}

@@ -5,7 +5,7 @@
 #include "mdev_uart.h"
 #include "mock_jn.h"
 void led_status(int m) {}
-struct dgw_cfg cfg = { .zb_dbm = 10 }; static int stored; void cfg_set_zb_dbm(int v) { cfg.zb_dbm = v; stored++; }
+struct dgw_cfg cfg = { .zb_dbm = 10, .zb_on = 1 }; static int on_stored; void cfg_set_zb_on(int v) { cfg.zb_on = v; on_stored++; } static int stored; void cfg_set_zb_dbm(int v) { cfg.zb_dbm = v; stored++; }
 static unsigned long now; static unsigned long free_at; unsigned long host_ms(void) { return now; } void os_thread_sleep(unsigned long t) { now += t ? t : 1; if (free_at && now >= free_at) { free_at = 0; jn_busy = 0; } }
 int fails; 
 #define EXPECT(c, ...) do { if (!(c)) { fails++; printf("FAIL: "); } else printf("ok:   "); printf(__VA_ARGS__); printf("\n"); } while (0)
@@ -98,6 +98,15 @@ int main(int argc, char **argv) {
 	  FORGET; ver_text = "Version: 26.10.0.3"; jn_dbm = 10; n0 = power_sent; jn_net(&ch); EXPECT(jn_power(&d) && d == 10 && !jn_power_can() && power_sent == n0, "Router 26.10.0.3 meldet sie, laesst sie sich aber nicht einstellen");
 	  jn_dbm = 99; cfg.zb_dbm = 10; ver_text = NULL; net_state = -1; }
 	locked = 0;
+	{ int ch, d = 0, i, n0, k; unsigned c0; /* ausgeschaltet: der Chip bleibt im Reset, dann funkt er nicht */ FORGET; ver_text = "Version: " JN_NEWEST; net_state = 1; jn_dbm = 10; cfg.zb_dbm = 4; now += 60000; jn_poll(); EXPECT(jn_joined(&ch) == 1 && jn_dbm == 4 && pins[1] == 1, "Zigbee-Chip laeuft und ist verbunden");
+	  c0 = jn_changes(); k = resets; jn_set_on(0); EXPECT(!cfg.zb_on && on_stored == 1 && pins[1] == 0 && pins[0] == 1 && resets == k && !jn_busy, "ausschalten: Reset bleibt low"); EXPECT(jn_changes() != c0 && jn_joined(&ch) == -1 && !ch && jn_quiet() == -1 && !jn_power(&d) && !jn_power_can() && !jn_version()[0] && !strcmp(jn_version_text(), "ausgeschaltet"), "  keine Angaben mehr, Version: %s", jn_version_text());
+	  c0 = jn_changes(); n0 = uart_opens; for (i = 0; i < 600; i++) { now += 1000; jn_poll(); } EXPECT(uart_opens == n0 && !strcmp(jn_net(&ch), "off") && !ch && uart_opens == n0 && jn_changes() == c0, "  zehn Minuten lang fragt ihn niemand"); jn_set_on(0); EXPECT(pins[1] == 0 && resets == k && jn_changes() == c0, "  noch einmal ausschalten: nichts zu tun");
+	  i = jn_info(msg, sizeof msg) < 0 && strstr(msg, "ausgeschaltet") != 0; msg[0] = 0; i += jn_pair(msg, sizeof msg) < 0 && strstr(msg, "ausgeschaltet") != 0; msg[0] = 0; i += jn_restart(msg, sizeof msg) < 0 && strstr(msg, "ausgeschaltet") != 0; msg[0] = 0; i += jn_flash_begin(n, 1, msg, sizeof msg) < 0 && strstr(msg, "ausgeschaltet") != 0; EXPECT(i == 4 && pins[1] == 0 && resets == k && !jn_busy && !reboot_hold, "  Chip-Info, Kopplung, Neustart und Flashen lehnen ab: %s", msg); { static char o[4000]; jn_diag(o, sizeof o); EXPECT(strstr(o, "[Zigbee-Chip]\nausgeschaltet\n"), "  steht in der Diagnose"); }
+	  jn_set_on(1); EXPECT(cfg.zb_on && on_stored == 3 && pins[1] == 1 && pins[0] == 1 && !in_bl && resets == k + 1 && !jn_busy, "einschalten: normaler Start"); now += 1000; jn_poll(); EXPECT(jn_joined(&ch) == 1 && ch == 15 && !strcmp(jn_version(), JN_NEWEST) && jn_dbm == 4, "  sofort gefragt: wieder verbunden, mit der eingestellten Sendeleistung");
+	  jn_busy = 1; jn_set_on(0); EXPECT(pins[1] == 1 && jn_busy, "gerade belegt: er laeuft weiter"); jn_busy = 0; jn_set_on(1); k = resets; EXPECT(pins[1] == 1, "  wieder ein, bevor es so weit war");
+	  rc = jn_flash_begin(n, 0, msg, sizeof msg); jn_flash_data(img, 5000, msg, sizeof msg); jn_set_on(0); EXPECT(!rc && in_bl && jn_busy && reboot_hold, "waehrend des Flashens ausgeschaltet: es geht weiter"); rc = jn_flash_data(img + 5000, n - 5000, msg, sizeof msg); if (!rc) rc = jn_flash_end(msg, sizeof msg); EXPECT(!rc && !memcmp(jf, img + 4, n - 4) && pins[1] == 0 && !jn_busy && !reboot_hold && !jn_empty(), "  erst danach bleibt er aus: %s", msg);
+	  jn_set_on(1); jn_flash_begin(n, 0, msg, sizeof msg); jn_flash_data(img, 64, msg, sizeof msg); jn_set_on(0); jn_flash_abort(); EXPECT(pins[1] == 0 && !jn_busy, "  ebenso nach einem Abbruch"); jn_set_on(1); flash(img, n, 0, msg); EXPECT(pins[1] == 1 && !jn_empty(), "  und wieder ein");
+	  cfg.zb_on = 0; k = resets; jn_init(); EXPECT(pins[1] == 0 && pins[0] == 1 && resets == k && !strcmp(jn_net(&ch), "off"), "Neustart des Gateways: der Chip bleibt von Anfang an aus"); jn_set_on(1); jn_dbm = 99; cfg.zb_dbm = 10; ver_text = NULL; net_state = -1; }
 	lost_id = 2; rc = jn_info(msg, sizeof msg); EXPECT(rc == 0 && !in_bl, "Chip antwortet erst beim dritten Start: %s", msg);
 	lost_id = 9; rc = jn_info(msg, sizeof msg); lost_id = 0; EXPECT(rc < 0 && strstr(msg, "keine Antwort") && !in_bl && !jn_busy, "Chip stumm: %s", msg);
 	{ static char d[1500]; int l = jn_diag(d, sizeof d); EXPECT(l > 100 && l < 1400 && strstr(d, "keine Antwort"), "Diagnose (%d Zeichen):\n%s", l, d); l = jn_diag(d, 200); EXPECT(l < 200 && !d[l], "Diagnose passt in kleinen Puffer"); }

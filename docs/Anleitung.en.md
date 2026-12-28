@@ -118,9 +118,10 @@ You find these entities there:
 | Restart | restarts the gateway |
 | Firmware, Zigbee firmware | updates for the gateway and the Zigbee chip |
 | Zigbee transmit power | [transmit power](#transmit-power) of the Zigbee chip |
+| Zigbee chip | [Zigbee chip on and off](#turning-off-the-zigbee-chip) |
 | Alarm ... | the [alarm clock](#alarm-clock) |
 
-Disabled at first are Wi-Fi signal, Uptime, Wi-Fi interruptions, Last restart (the reason for it), Zigbee firmware, Zigbee network and Zigbee channel. You can enable them there one by one.
+Disabled at first are Wi-Fi signal, Uptime, Wi-Fi interruptions, Last restart (the reason for it), Zigbee firmware, Zigbee network, Zigbee channel and the switch "Zigbee chip". You can enable them there one by one.
 
 If you have several gateways, give each of them a name of its own under **Settings > Name**, for example "Gateway hall". It stands at the top of the web interface, and Home Assistant takes it over for the device, over MQTT too. The entities keep their IDs. If you give the name before you add the gateway, the IDs contain it, for example `light.gateway_hall_light`. If you have renamed the device in Home Assistant yourself, your name still applies there. The gateway does not learn about it, so enter it there once yourself.
 
@@ -290,6 +291,24 @@ The router reports to the coordinator every 4 minutes, that is to Zigbee2MQTT or
 
 If it is missing for half an hour, the Zigbee chip restarts by itself. It keeps its network. If you switch the coordinator off for longer, this happens only once. For all this the Zigbee chip needs the router firmware from version 26.10.0.6 on.
 
+### Turning off the Zigbee chip
+
+If you use the gateway only as a speaker, light or alarm clock, turn the chip off under **Zigbee > Zigbee chip**. In Home Assistant the switch "Zigbee chip" does it, it is disabled there at first. The gateway then keeps the chip in reset: its program does not run, it sends and receives nothing. Light, sound, alarm clock and Home Assistant keep running without it.
+
+The setting is kept after a restart. Only in the first moments, until the gateway has read it, the chip may run briefly. It keeps its firmware and its network. When you turn it on again, it is back in the same network without pairing.
+
+While it is off, Zigbee devices that were connected through this gateway have to find another way. This can take a while, and some of them you have to pair again. Zigbee2MQTT or ZHA show the router as offline. If it is to stay off for good, remove it there.
+
+### Other Zigbee networks
+
+The router normally does not disturb other Zigbee networks. Before it transmits it listens whether the channel is free, and it transmits only little itself. This is what to look out for:
+
+- **Not paired:** Without a network the router searches all 16 channels every 12 seconds, and the routers and coordinators nearby answer it. This takes only a few thousandths of the air time. But it joins every network that is open for joining at that moment, also that of a neighbour or of another gateway in your home. So pair it or turn it off.
+- **Near the coordinator:** If the gateway stands right next to the Zigbee stick of another network, it can disturb its reception. Keep a distance of at least one metre or lower the [transmit power](#transmit-power).
+- **Same channel:** Two Zigbee networks on the same channel share the air time. Use a separate one for each.
+
+The Wi-Fi of the gateway transmits at 2.4 GHz too. It stays on even when the Zigbee chip is off.
+
 ### Updating it later
 
 The gateway finds new versions by itself, see [Updates](#10-updates). Do not tick "Erase the Zigbee network (EEPROM)" then: the router keeps its network and does not have to be paired again.
@@ -352,5 +371,6 @@ The flash has two places for the firmware, bank A and bank B.
 | Zigbee firmware "not recognised" | There is another or a very old firmware on the chip, or none. If "Chip info" shows the chip, [install the router firmware](#9-zigbee-chip) |
 | "Zigbee transmit power" is unknown | The router firmware is older than 26.10.0.4, [install the newest one](#updating-it-later) |
 | Zigbee2MQTT reports the router as offline, but the web interface says "connected" | [Install the newest router firmware](#updating-it-later), from 26.10.0.6 on you see [whether the coordinator answers](#connection-to-the-coordinator). If it does not, it is mostly the radio link: place the gateway differently, put a router in between or raise the [transmit power](#transmit-power) |
+| Zigbee chip "off" | [Turn it on](#turning-off-the-zigbee-chip) again under **Zigbee > Zigbee chip** |
 | The router finds no network | Is joining still permitted in Zigbee2MQTT or ZHA? It ends there after a few minutes. The router tries again every 10 seconds |
 | The ST-Link does not find the chip | Hold the reset wire against GND for a moment and start the script again right away, see [section 5](#5-flashing-the-initial-version). GND on both devices? SWDIO and SWCLK swapped? 3.3 V measured at pin 2? |

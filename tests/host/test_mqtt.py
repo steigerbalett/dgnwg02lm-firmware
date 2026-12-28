@@ -19,11 +19,11 @@ for t, p in lines[:cut]:
     sent[t] = json.loads(p) if p[:1] == "{" else p
 new = {t: sent.pop(t) for t in list(sent) if "/dgw_neu/" in t}
 conf = {t: c for t, c in sent.items() if t.endswith("/config")}
-expect(len(conf) == 26 and all(c["dev"]["ids"] == ["dgw_a1b2c3"] for c in conf.values()), f"{len(conf)} Entitaeten, alle Nachrichten lesbar")
+expect(len(conf) == 27 and all(c["dev"]["ids"] == ["dgw_a1b2c3"] for c in conf.values()), f"{len(conf)} Entitaeten, alle Nachrichten lesbar")
 expect(len({c["uniq_id"] for c in conf.values()}) == len(conf), "keine Kennung doppelt")
 off = {c["name"] for t, c in conf.items() if c.get("en") is False}
-expect(all(("en" in c) == (c.get("ent_cat") == "diagnostic") for c in conf.values()), "deaktiviert sind genau die Diagnose-Sensoren")
-expect(off == {"Wi-Fi signal", "Uptime", "Wi-Fi interruptions", "Last restart", "Zigbee firmware", "Zigbee channel", "Zigbee network"}, f"zuerst deaktiviert: {sorted(off)}")
+expect(all(("en" in c) == (c.get("ent_cat") == "diagnostic" or c["name"] == "Zigbee chip") for c in conf.values()), "deaktiviert sind genau die Diagnose-Sensoren und der Schalter fuer den Zigbee-Chip")
+expect(off == {"Wi-Fi signal", "Uptime", "Wi-Fi interruptions", "Last restart", "Zigbee firmware", "Zigbee channel", "Zigbee network", "Zigbee chip"}, f"zuerst deaktiviert: {sorted(off)}")
 z = conf["homeassistant/sensor/dgw_a1b2c3/zigbee/config"]
 d = sent["dgw/a1b2c3/diag"]
 expect(z["en"] is False and z["ent_cat"] == "diagnostic" and z["stat_t"] == "dgw/a1b2c3/diag" and z["val_tpl"] == "{{value_json.zigbee}}"
@@ -36,8 +36,12 @@ p = conf["homeassistant/number/dgw_a1b2c3/zigbee_power/config"]
 expect(p["name"] == "Zigbee transmit power" and (p["min"], p["max"], p["unit_of_meas"], p["ent_cat"], p["cmd_t"], p["val_tpl"]) == (-32, 10, "dBm", "config", "dgw/a1b2c3/zigbee/power", "{{value_json.power}}") and d["power"] == -9
        and sent["dgw/leer/diag"]["power"] is None, "Sendeleistung des Zigbee-Chips, unbekannt solange er sie nicht einstellen kann")
 expect(sent["leistung"] == "-12 10 -32 99 99 99 99", f"  Befehle: {sent['leistung']}")
-expect(all(c["dev"]["name"] == "Xiaomi Gateway 2" for c in conf.values()) and len(new) == 24 and all(c["dev"]["name"] == "Gateway Küche" for c in new.values()), "eigener Name: alle Entitaeten werden neu angemeldet")
+expect(all(c["dev"]["name"] == "Xiaomi Gateway 2" for c in conf.values()) and len(new) == 25 and all(c["dev"]["name"] == "Gateway Küche" for c in new.values()), "eigener Name: alle Entitaeten werden neu angemeldet")
 expect(int(sent["block"]) < 325, f"  Beschreibung des Geraets mit dem laengsten Namen: {sent['block']} Zeichen")
+o = conf["homeassistant/switch/dgw_a1b2c3/zigbee_chip/config"]
+expect((o["ent_cat"], o["cmd_t"], o["stat_t"], o["val_tpl"]) == ("config", "dgw/a1b2c3/zigbee/on", "dgw/a1b2c3/diag", "{{value_json.chip}}") and d["chip"] == "ON" and sent["chip"] == "0 1 -1 -1 -1", f"Schalter fuer den Zigbee-Chip, Befehle: {sent['chip']}")
+a, b = sent["dgw/aus/diag"], sent["dgw/aus/update_zigbee"]
+expect((a["chip"], a["zigbee"], a["net"], a["channel"]) == ("OFF", "off", None, None) and b["installed_version"] == b["latest_version"] == "off" and b["in_progress"] is False, f"  ausgeschaltet: {a}, kein Update")
 g, z = conf["homeassistant/update/dgw_a1b2c3/firmware/config"], conf["homeassistant/update/dgw_a1b2c3/zigbee/config"]
 expect((g["stat_t"], g["pl_inst"], z["stat_t"], z["pl_inst"]) == ("dgw/a1b2c3/update", "update", "dgw/a1b2c3/update_zigbee", "update_zigbee"), "zwei Updates")
 u = sent[z["stat_t"]]

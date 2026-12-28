@@ -53,7 +53,7 @@ enum { K_LIGHT = 1, K_MEDIA, K_TONE, K_SIREN, K_LUX, K_BUTTON, K_RESTART,
 	K_ZIGBEE, K_ZB_NET, K_ZB_CHANNEL, K_ZB_UPDATE,
 	K_WAKE, K_WAKE_TIME, K_WAKE_DAYS, K_WAKE_TONE, K_WAKE_VOL,
 	K_WAKE_LIGHT, K_WAKE_SNOOZE, K_RINGING, K_PLAY, K_LIGHT_SIGNAL,
-	K_WAKE_LATER, K_WAKE_STOP, K_ZB_POWER };
+	K_WAKE_LATER, K_WAKE_STOP, K_ZB_POWER, K_ZB_ON };
 
 static struct client {
 	int fd;			/* -1 = free */
@@ -519,6 +519,11 @@ static void send_list(struct client *c)
 	list_number(c, K_ZB_POWER, "zigbee_sendeleistung",
 		    "Zigbee transmit power", "mdi:antenna", "dBm", JN_DBM_MIN,
 		    JN_DBM_MAX);
+	info(K_ZB_ON, "zigbee_chip", "Zigbee chip");
+	w_str(5, "mdi:zigbee");
+	w_int(7, 1);		/* off by default */
+	w_int(8, 1);		/* setting */
+	end(c, M_L_SWITCH);
 
 	for (i = 0; i < UPD_N; i++) {
 		if (!update_url(i)[0])
@@ -578,6 +583,22 @@ static void send_number(struct client *c, uint32_t key, float v, int missing)
 	send_value(c, key, v, missing, M_S_SENSOR);
 }
 
+static void send_text(struct client *c, uint32_t key, const char *s, int type)
+{
+	begin();
+	w_fix(1, key);
+	w_str(2, s);
+	end(c, type);
+}
+
+static void send_bool(struct client *c, uint32_t key, int on, int type)
+{
+	begin();
+	w_fix(1, key);
+	w_int(2, on != 0);
+	end(c, type);
+}
+
 static void send_diag(struct client *c)
 {
 	int rssi = wlan_rssi(), ch, net = jn_joined(&ch), dbm;
@@ -586,14 +607,9 @@ static void send_diag(struct client *c)
 	send_number(c, K_RSSI, rssi, !rssi);
 	send_number(c, K_UPTIME, uptime_s(), 0);
 	send_number(c, K_LOSSES, wlan_losses(), 0);
-	begin();
-	w_fix(1, K_REASON);
-	w_str(2, english(start_reason(), b, sizeof(b)));
-	end(c, M_S_TEXT);
-	begin();
-	w_fix(1, K_ZIGBEE);
-	w_str(2, english(jn_version_text(), b, sizeof(b)));
-	end(c, M_S_TEXT);
+	send_text(c, K_REASON, english(start_reason(), b, sizeof(b)), M_S_TEXT);
+	send_text(c, K_ZIGBEE, english(jn_version_text(), b, sizeof(b)),
+		  M_S_TEXT);
 	begin();
 	w_fix(1, K_ZB_NET);
 	w_int(2, net > 0 && jn_quiet() <= 0);
@@ -603,6 +619,7 @@ static void send_diag(struct client *c)
 	send_number(c, K_ZB_CHANNEL, ch, net <= 0);
 	jn_power(&dbm);
 	send_value(c, K_ZB_POWER, dbm, !jn_power_can(), M_S_NUMBER);
+	send_bool(c, K_ZB_ON, cfg.zb_on, M_S_SWITCH);
 }
 
 static void send_update(struct client *c, int what)
@@ -627,22 +644,6 @@ static void send_update(struct client *c, int what)
 	w_str(9, english(update_result(what), b, sizeof(b)));
 	w_str(10, update_notes(what));
 	end(c, M_S_UPDATE);
-}
-
-static void send_text(struct client *c, uint32_t key, const char *s, int type)
-{
-	begin();
-	w_fix(1, key);
-	w_str(2, s);
-	end(c, type);
-}
-
-static void send_bool(struct client *c, uint32_t key, int on, int type)
-{
-	begin();
-	w_fix(1, key);
-	w_int(2, on != 0);
-	end(c, type);
 }
 
 static void send_wake(struct client *c)
@@ -815,6 +816,8 @@ static void cmd_switch(const uint8_t *p, const uint8_t *e)
 	}
 	if (key == K_WAKE)
 		wake_set("on", on ? "ON" : "OFF");
+	if (key == K_ZB_ON)
+		jn_set_on(on);
 	if (key != K_SIREN)
 		return;
 	if (on)
@@ -830,7 +833,7 @@ static void cmd_number(const uint8_t *p, const uint8_t *e)
 	struct field f;
 	uint32_t key = 0;
 	float v = 0;
-	char s[8];
+	char s[12];
 
 	while (r_field(&p, e, &f)) {
 		if (f.no == 1)

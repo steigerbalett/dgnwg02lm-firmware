@@ -447,7 +447,8 @@ async def part_zigbee():
     d = await configured()
     expect(await joined(d), "im Heimnetz")
     expect([e[2] for e in d.lines if e[1] == "zigbee"] == ["Neustart"], "startet den Zigbee-Chip einmal")
-    ha, by, st, _ = await session(d, await set_key(), "")
+    key = await set_key()
+    ha, by, st, _ = await session(d, key, "")
     seen, z = [], by["zigbee_firmware"]
     ha.subscribe_states(lambda s: seen.append(s.state) if s.key == z and seen[-1:] != [s.state] else None)
     expect(await wait(d, lambda: seen[-1:] == ["26.10.0.6 (up to date)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
@@ -490,6 +491,26 @@ async def part_zigbee():
     await ha.disconnect(force=True)
     c, b = await web("/jn5169/net")
     expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.6 (aktuell)", "dbm": -5, "can": 1, "quiet": 0}, "Router laeuft wieder, mit der eingestellten Sendeleistung")
+    # ganz ausschalten: der Chip bleibt im Reset, auch ueber einen Neustart des Gateways
+    async def pins():
+        return await d.flash("zigbee-pins")
+    n = d.mark()
+    c, b = await web("/config", b"zb_on=0")
+    was, off = await pins(), {"net": "off", "ch": 0, "ver": "ausgeschaltet"}
+    c, b = await web("/jn5169/net")
+    expect(was == (1, 0) and json.loads(b) == off, f"ausgeschaltet, Boot und Reset {was}: " + b.decode())
+    c, b = await web("/jn5169/reset", b"")
+    expect(c == 500 and b"ausgeschaltet" in b and await pins() == (1, 0) and not d.find("zigbee", since=n), "  neu starten geht dann nicht: " + b.decode())
+    c, b = await web("/reboot", b"")
+    await d.until("start", since=n, sec=20)
+    expect(await joined(d, n) and await pins() == (1, 0) and not d.find("zigbee", since=n), "  auch nach dem Neustart des Gateways aus")
+    ha, by, st, _ = await session(d, key, "")
+    k = by["zigbee_chip"]
+    expect(await wait(d, lambda: k in st and st[k].state is False and z in st and st[z].state == "off", 10), "  Home Assistant sieht es")
+    ha.switch_command(k, True)
+    ok = await wait(d, lambda: st[k].state is True and st[z].state == "26.10.0.6 (up to date)" and st[net].state is True, 40)
+    expect(ok and await pins() == (1, 1) and [e[2] for e in d.lines[n:] if e[1] == "zigbee"] == ["Neustart", "Sendeleistung -5"], "  aus Home Assistant wieder ein: verbunden, mit der eingestellten Sendeleistung")
+    await ha.disconnect(force=True)
     c, b = await web("/status")
     expect(c == 200, "Weboberflaeche geht")
     return d

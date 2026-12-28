@@ -215,12 +215,12 @@ static void publish_diag(void)
 	zigbee = jn_changes();
 	pub_fmt(T("dgw/%s/diag", dev_id), 0, "{\"rssi\":%s,\"uptime\":%lu,"
 		"\"losses\":%u,\"reason\":\"%s\",\"zigbee\":\"%s\","
-		"\"channel\":%s,\"power\":%s,\"net\":%s}", r,
+		"\"channel\":%s,\"power\":%s,\"net\":%s,\"chip\":\"%s\"}", r,
 		(unsigned long)uptime_s(), wlan_losses(),
 		english(start_reason(), why, sizeof(why)),
 		english(jn_version_text(), zb, sizeof(zb)), c, p,
 		net < 0 ? "null" : net && jn_quiet() <= 0 ? "\"ON\"" :
-		"\"OFF\"");
+		"\"OFF\"", cfg.zb_on ? "ON" : "OFF");
 	PUB_UNLOCK();
 }
 
@@ -325,6 +325,12 @@ static void publish_discovery(void)
 		"\"stat_t\":\"dgw/%s/diag\","
 		"\"val_tpl\":\"{{value_json.power}}\",%s}", dev_id, JN_DBM_MIN,
 		JN_DBM_MAX, dev_id, dev_id, dev);
+	pub_fmt(T("homeassistant/switch/dgw_%s/zigbee_chip/config", dev_id), 1,
+		"{\"name\":\"Zigbee chip\",\"uniq_id\":\"dgw_%s_zigbee_chip\","
+		"\"ic\":\"mdi:zigbee\",\"en\":false,\"ent_cat\":\"config\","
+		"\"cmd_t\":\"dgw/%s/zigbee/on\",\"stat_t\":\"dgw/%s/diag\","
+		"\"val_tpl\":\"{{value_json.chip}}\",%s}", dev_id, dev_id,
+		dev_id, dev);
 	publish_update_entity(dev);
 	PUB_UNLOCK();
 }
@@ -362,11 +368,13 @@ void mqtt_publish_state(void)
 	if (lux_value >= 0)
 		pub_fmt(T("dgw/%s/lux", dev_id), 0, "%d", lux_value);
 	for (i = 0; i < UPD_N; i++) {
-		char p[8] = "null";
+		char p[12] = "null";
 		int pct = update_percent(i);
 		const char *page = update_notes(i);
+		/* the same twice = no update, also in place of an older one */
+		int off = i == UPD_ZIGBEE && !cfg.zb_on;
 
-		if (!update_url(i)[0] || !update_installed(i)[0])
+		if (!update_url(i)[0] || (!off && !update_installed(i)[0]))
 			continue;
 		if (pct >= 0)
 			snprintf(p, sizeof(p), "%d", pct);
@@ -375,7 +383,8 @@ void mqtt_publish_state(void)
 			"\"latest_version\":\"%s\",\"title\":\"%s\","
 			"\"release_url\":%s%s%s,"
 			"\"in_progress\":%s,\"update_percentage\":%s}",
-			update_installed(i), update_latest(i),
+			off ? "off" : update_installed(i),
+			off ? "off" : update_latest(i),
 			i == UPD_GW ? "Gateway firmware" : "Zigbee firmware",
 			page[0] ? "\"" : "", page[0] ? page : "null",
 			page[0] ? "\"" : "",
@@ -404,7 +413,8 @@ void mqtt_forget(void)
 		"sensor", "rssi", "sensor", "uptime", "sensor", "losses",
 		"sensor", "reason", "sensor", "zigbee", "sensor", "channel",
 		"binary_sensor", "zigbee", "update", "firmware",
-		"update", "zigbee", "number", "zigbee_power" };
+		"update", "zigbee", "number", "zigbee_power",
+		"switch", "zigbee_chip" };
 	int i;
 
 	if (!connected)
@@ -554,6 +564,10 @@ static void on_message(char *t, char *msg)
 		    v <= JN_DBM_MAX)
 			jn_power_set(v);
 		return;
+	} else if (!strcmp(t, "zigbee/on")) {
+		if (!strcmp(msg, "ON") || !strcmp(msg, "OFF"))
+			jn_set_on(msg[1] == 'N');
+		return;
 	} else if (!strncmp(t, "wake/", 5)) {
 		wake_set(t + 5, msg);
 	} else if (!strcmp(t, "cmd")) {
@@ -656,7 +670,7 @@ static int do_connect(void)
 		f[5].cstring = t5;
 		snprintf(t6, sizeof(t6), "dgw/%s/wake/+", dev_id);
 		f[6].cstring = t6;
-		snprintf(t7, sizeof(t7), "dgw/%s/zigbee/power", dev_id);
+		snprintf(t7, sizeof(t7), "dgw/%s/zigbee/+", dev_id);
 		f[7].cstring = t7;
 		len = MQTTSerialize_subscribe(txbuf, sizeof(txbuf), 0, pkt_id++,
 					      8, f, q);

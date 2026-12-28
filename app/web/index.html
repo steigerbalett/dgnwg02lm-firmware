@@ -146,6 +146,12 @@ pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);bo
 </div>
 
 <div id="t_zig" hidden>
+<section><h2>Zigbee-Chip</h2>
+<p>Nutzt du das Gateway nur als Lautsprecher, Licht oder Wecker, schalte ihn aus. Dann sendet und empfängt er nichts mehr, alles andere läuft weiter. Seine Firmware und sein Netz behält er.</p>
+<p>Zustand: <b id="zon">–</b></p>
+<div class="row"><button class="b" id="zonb" disabled>Ausschalten</button></div>
+</section>
+<div id="zrest">
 <section><h2>Router anlernen</h2>
 <p>Bringt den Zigbee-Router in den Kopplungsmodus. Dafür muss die Router-Firmware auf dem Chip sein.</p>
 <ol><li>In Zigbee2MQTT oder ZHA das Anlernen einschalten.</li>
@@ -169,6 +175,7 @@ pre{margin:14px 0 0;padding:12px;overflow-x:auto;border:1px solid var(--line);bo
 <div class="row"><button class="b p" id="jnup" disabled>Flashen</button><button type="button" class="b" id="zgit" hidden></button><button class="b" id="info">Chip-Info</button></div>
 <progress id="jnp" max="100" value="0" hidden></progress><p class="state" id="jnst" role="status"></p>
 </section>
+</div>
 </div>
 
 <div id="t_set" hidden>
@@ -283,6 +290,7 @@ $('nlux').textContent=s.lux<0?'–':s.lux+' lx'+(s.dark?' '+T('(Nachtmodus ist a
 {const inst=s.upd.some(u=>u.pct>=0),on=s.repo&&s.cfg.upd_git;$('gitl').hidden=!s.repo;$('unew').hidden=!s.notes||inst;if(s.notes)$('unew').href=s.notes;$('uchk').disabled=inst||!on;s.upd.forEach((u,i)=>{$('ust'+i).textContent=!on?'':UN[i]+': '+(u.pct>=0?T('Installiere, {} % ...',u.pct):T(u.msg));const b=$('uins'+i);b.hidden=!u.new||inst;b.textContent=T('{} {} installieren',UN[i],u.ver)});const z=s.upd[1];$('zgit').hidden=!z.new||inst;$('zgit').textContent=T('Version {} installieren',z.ver);if(!busy&&(zup||z.pct>=0)){$('jnst').textContent=$('ust1').textContent;zup=z.pct>=0}}
 $('nm').textContent=s.cfg.dev_name||'Xiaomi Gateway 2';$('hn').textContent=s.host;document.title=(s.cfg.dev_name||s.host)+' – Xiaomi Gateway 2';$('hloc').textContent=s.host+'.local';$('hdef').textContent=$('fh').hostname.placeholder=s.host_def;
 $('setpw').textContent=T(s.cfg.web_pass_set?'Es gilt dein Web-Passwort, wenn es mindestens 8 Zeichen hat, sonst „gateway2setup“.':'Passwort: gateway2setup. Lege unten ein Web-Passwort mit mindestens 8 Zeichen fest, dann gilt dieses.');
+{const o=!!s.cfg.zb_on;put('zon',T(o?'eingeschaltet':'ausgeschaltet'),o?'good':'');$('zonb').textContent=T(o?'Ausschalten':'Einschalten');$('zonb').disabled=!!busy;$('zrest').hidden=!o;if(zn&&(zn.net!='off')!=o)zn=null}
 if(s.jn_busy)put('s_jn',T('wird gelesen oder geschrieben'));else zshow();put('s_version',s.version);put('s_id',s.id);put('s_bank',bank(s.bank));put('s_conf',T(s.confirmed?'ja':'nein, Rückfall ist aktiv'));
 $('encs').hidden=!dir;$('encr').hidden=$('ench').hidden=!s.cfg.key_set;$('enct').textContent=T(s.cfg.key_set?'Die Verbindung zu Home Assistant ist mit einem eigenen Schlüssel gesichert. Ohne ihn nimmt das Gateway keine Verbindung an.':'Noch nicht eingerichtet. Home Assistant vergibt den Schlüssel selbst, sobald es sich verbindet.');
 $('nopw').hidden=!!s.cfg.web_pass_set;$('wpc').hidden=!s.cfg.web_pass_set;$('mpc').hidden=!s.cfg.mqtt_pass_set;
@@ -351,13 +359,14 @@ lock(1);try{s.textContent=await post('/factory?'+($('fatones').checked?'tones=1&
 $('fw').onsubmit=e=>{e.preventDefault();cfg(new FormData(e.target));e.target.reset()};
 $('wpc').onclick=async()=>{if(await ask(T('Web-Passwort entfernen?'),T('Danach kann jeder im WLAN das Gateway bedienen.'),T('Entfernen')))cfg({web_pass_clear:1})};
 
-function lock(n){busy=n;for(const i of['pair','jreset','zgit','info','boot','other','fac','res'])$(i).disabled=!!n;for(const b of $('lang').children)b.disabled=!!n;$('sndup').disabled=!!n||!$('snd').files[0];$('jnup').disabled=!!n||!$('jn').files[0];$('fwup').disabled=!!n||!$('fwf').files[0]}
+function lock(n){busy=n;for(const i of['zonb','pair','jreset','zgit','info','boot','other','fac','res'])$(i).disabled=!!n;for(const b of $('lang').children)b.disabled=!!n;$('sndup').disabled=!!n||!$('snd').files[0];$('jnup').disabled=!!n||!$('jn').files[0];$('fwup').disabled=!!n||!$('fwf').files[0]}
 addEventListener('beforeunload',e=>{if(busy)e.preventDefault()});
 $('pair').onclick=async()=>{if(!await ask(T('Kopplung starten?'),T('Der Zigbee-Chip vergisst sein bisheriges Netz und sucht ein neues.'),T('Kopplung starten')))return;
 let ok=0;zrun++;lock(1);$('pairst').textContent=T('Lösche altes Netz ...');try{$('pairst').textContent=await post('/jn5169/pair',null,40000)+'.';ok=1}catch(e){$('pairst').textContent=T('Fehler: {}',why(e))}lock(0);if(ok)zwait()};
 $('jreset').onclick=async()=>{if(await act('/jn5169/reset'))zwait()};
+$('zonb').onclick=async()=>{const o=st.cfg.zb_on;if(o&&!await ask(T('Zigbee-Chip ausschalten?'),T('Zigbee-Geräte, die über dieses Gateway laufen, müssen sich dann einen anderen Weg suchen. Das kann dauern.'),T('Ausschalten')))return;zrun++;$('pairst').textContent='';if(await cfg({zb_on:+!o})){zn=null;if(!o)await wait(3000);zask().catch(()=>{})}};
 // ---- is the Zigbee chip in a network? It tells only when asked
-function zshow(){const p=zn&&'dbm'in zn?(zn.dbm>0?'+':'')+zn.dbm+' dBm':'',q=zn&&zn.net=='joined'?zn.quiet:-1,t=!zn?'–':T({joined:q>0?'mit dem Zigbee-Netz verbunden, Kanal {}, aber der Koordinator antwortet seit {} Minuten nicht':q==0?'mit dem Zigbee-Netz verbunden, Kanal {}, Koordinator antwortet':'mit dem Zigbee-Netz verbunden, Kanal {}',search:'sucht ein offenes Zigbee-Netz',rejoin:'sucht sein Zigbee-Netz wieder',old:'Router läuft, meldet sein Netz aber nicht',none:'Router-Firmware antwortet nicht',busy:'beschäftigt'}[zn.net],zn.ch,q)+(p?', '+T('Sendeleistung {}',p):'');$('zpow').textContent=p||T('nicht bekannt');$('zpold').hidden=!zn||!!zn.can||/none|busy/.test(zn.net);for(const i of['s_jn','znet'])put(i,t,q>0?'bad':zn&&zn.net=='joined'?'good':'');
+function zshow(){const p=zn&&'dbm'in zn?(zn.dbm>0?'+':'')+zn.dbm+' dBm':'',q=zn&&zn.net=='joined'?zn.quiet:-1,t=!zn?'–':T({joined:q>0?'mit dem Zigbee-Netz verbunden, Kanal {}, aber der Koordinator antwortet seit {} Minuten nicht':q==0?'mit dem Zigbee-Netz verbunden, Kanal {}, Koordinator antwortet':'mit dem Zigbee-Netz verbunden, Kanal {}',search:'sucht ein offenes Zigbee-Netz',rejoin:'sucht sein Zigbee-Netz wieder',old:'Router läuft, meldet sein Netz aber nicht',none:'Router-Firmware antwortet nicht',busy:'beschäftigt',off:'ausgeschaltet'}[zn.net],zn.ch,q)+(p?', '+T('Sendeleistung {}',p):'');$('zpow').textContent=p||T('nicht bekannt');$('zpold').hidden=!zn||!!zn.can||/none|busy|off/.test(zn.net);for(const i of['s_jn','znet'])put(i,t,q>0?'bad':zn&&zn.net=='joined'?'good':'');
 const v=zn?zn.ver:'–';for(const i of['s_jv','zver'])put(i,T(v),/aktuell/.test(v)?'good':'')}
 async function zask(){if(busy)return'';const r=await req('/jn5169/net',{},5000);if(r.ok)zn=r.json();zshow();return zn?zn.net:''}
 async function zwait(){const s=$('pairst'),t0=Date.now(),n=++zrun;let miss=0;zn=null;

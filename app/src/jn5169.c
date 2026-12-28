@@ -25,11 +25,12 @@ static uint32_t bl_id;		/* chip id of the last contact */
 static int bl_lock;		/* chip is configured against reading */
 
 static void ms(int t);
+static void settle(void);
 
 /* One thread at a time, from its first to its last step: the web pages, the
  * question once a minute and the update from Home Assistant come from different
  * threads. The questions are over quickly, so it is worth waiting a little. */
-static int take(char *msg, int msglen)
+static int lock(char *msg, int msglen)
 {
 	int i;
 
@@ -43,6 +44,16 @@ static int take(char *msg, int msglen)
 	return 0;
 }
 
+/* the same for everybody who needs the chip to run */
+static int take(char *msg, int msglen)
+{
+	if (!cfg.zb_on) {
+		snprintf(msg, msglen, "Der Zigbee-Chip ist ausgeschaltet");
+		return -1;
+	}
+	return lock(msg, msglen);
+}
+
 /* The driver keeps a mutex while the serial line is open, and only the thread
  * that has opened it may close it. So it is never left open for the next one. */
 static void release(void)
@@ -51,6 +62,7 @@ static void release(void)
 		uart_drv_close(uart);
 		uart = NULL;
 	}
+	settle();
 	jn_busy = 0;
 }
 
@@ -65,7 +77,7 @@ static void ms(int t)
 	os_thread_sleep(os_msec_to_ticks(t));
 }
 
-void jn_run(void)
+static void jn_run(void)
 {
 	pin_out(JN_BOOT, 1);
 	pin_out(JN_RESET, 0);
@@ -78,7 +90,9 @@ void jn_init(void)
 	GPIO_PinMuxFun(JN_BOOT, GPIO0_GPIO0);
 	GPIO_PinMuxFun(JN_RESET, GPIO1_GPIO1);
 	uart_drv_init(UART1_ID, UART_8BIT);
-	jn_run();
+	if (cfg.zb_on)
+		jn_run();
+	settle();
 }
 
 static void bl_flush(void);
@@ -447,7 +461,7 @@ const char *jn_version(void)
 
 const char *jn_version_text(void)
 {
-	return version_text;
+	return cfg.zb_on ? version_text : "ausgeschaltet";
 }
 
 /* 1 = writing a firmware has failed, there is none on the chip now */
@@ -512,6 +526,42 @@ unsigned jn_changes(void)
 	return changes;
 }
 
+/* ---- switched off ----
+ * The chip is kept in reset: its program does not run, so nothing is sent or
+ * received. It keeps its firmware and its network. Whoever has the chip calls
+ * this at the end, so a change during an update of its firmware has to wait. */
+static int held;
+
+static void settle(void)
+{
+	if (held == !cfg.zb_on)
+		return;
+	held = !cfg.zb_on;
+	wmprintf("[jn] Zigbee-Chip %sgeschaltet\r\n", held ? "aus" : "ein");
+	if (held) {
+		pin_out(JN_BOOT, 1);
+		pin_out(JN_RESET, 0);
+	} else {
+		jn_run();
+	}
+	set_net(-1, 0);
+	set_quiet(-1);
+	set_power(0, 0);
+	set_version("");
+	silent = 0;
+	hurry = 1;
+	changes++;
+}
+
+void jn_set_on(int on)
+{
+	char msg[40];
+
+	cfg_set_zb_on(on);
+	if (!lock(msg, sizeof(msg)))
+		release();
+}
+
 /* for Home Assistant, when the web pages have nothing to do */
 void jn_poll(void)
 {
@@ -519,7 +569,7 @@ void jn_poll(void)
 	uint32_t now = os_ticks_to_msec(os_ticks_get());
 	int ch;
 
-	if (jn_busy || (!hurry && last && now - last <
+	if (jn_busy || !cfg.zb_on || (!hurry && last && now - last <
 			(uint32_t)(version[0] && !silent ? 60000 : 20000)))
 		return;
 	hurry = 0;
@@ -574,7 +624,7 @@ static void want_power(void)
 
 /* Is the router in a network? "joined" (then with the channel), "search",
  * "rejoin" (its network is gone at the moment), "old" (runs, but does not know
- * the command), "none" (no answer), "busy" */
+ * the command), "none" (no answer), "busy", "off" (switched off) */
 const char *jn_net(int *channel)
 {
 	const char *ret = "none";
@@ -583,7 +633,7 @@ const char *jn_net(int *channel)
 
 	*channel = 0;
 	if (take(rx, sizeof(rx)) < 0)
-		return "busy";
+		return cfg.zb_on ? "busy" : "off";
 	for (try = 0; try < 2 && !strcmp(ret, "none"); try++) {
 		if (app_ask(APP_NET, rx, sizeof(rx), 100) < 0)
 			break;
@@ -658,8 +708,9 @@ int jn_info(char *out, int outlen)
 int jn_diag(char *o, int ol)
 {
 	unsigned i = trc_n > TRACE ? trc_n - TRACE : 0;
-	int n = snprintf(o, ol, "[Zigbee-Chip]\nChip-ID %08lx, belegt %d, "
-			 "Anfragen %u\n", (unsigned long)bl_id, jn_busy, trc_n);
+	int n = snprintf(o, ol, "[Zigbee-Chip]\n%sChip-ID %08lx, belegt %d, "
+			 "Anfragen %u\n", held ? "ausgeschaltet\n" : "",
+			 (unsigned long)bl_id, jn_busy, trc_n);
 
 	for (; i < trc_n && n < ol - 80; i++) {
 		struct trace *t = &trc[i % TRACE];

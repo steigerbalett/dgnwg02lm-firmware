@@ -193,7 +193,7 @@ async def encryption(log):
     L = next(e for e in ents if e.object_id == "licht").key
     n.light_command(L, state=True, rgb=(0.0, 1.0, 0.0), brightness=1.0)
     await asyncio.sleep(0.4)
-    expect(i.name == "dgw-a1b2c3" and not i.api_encryption_provisionable and len(ents) == 27 and st[L].green == 1 and "rgb=0,255,0" in log[-1], "verschluesselt: Liste, Zustand, Licht")
+    expect(i.name == "dgw-a1b2c3" and not i.api_encryption_provisionable and len(ents) == 28 and st[L].green == 1 and "rgb=0,255,0" in log[-1], "verschluesselt: Liste, Zustand, Licht")
     expect(status()["enc"] == 1 and status()["cfg"]["key_set"] == 1, "Status: verschluesselt")
     n._connection.send_message(TextCommandRequest(state="x" * 3000))
     n.light_command(L, state=False)
@@ -332,6 +332,23 @@ async def github():
         expect(await until(lambda: st[k2].state == want) and status()["cfg"]["zb_dbm"] == want, f"  {v} -> {st[k2].state:+.0f} dBm")
         if v in (-32, 10):       # im Simulator hoert der Koordinator den Router bei -32 dBm nicht mehr
             expect(await until(lambda: st[d["zigbee_netz"]].state is (v == 10)) and st[d["zigbee_kanal"]].state == 15, f"  Koordinator antwortet{'' if v == 10 else ' nicht'}: Sensor Zigbee-Netz {'an' if v == 10 else 'aus'}")
+    # der ganze Chip aus und wieder ein. Ein neueres Update steht bereit, wird aber nicht angeboten
+    k3, off = d["zigbee_chip"], "Der Zigbee-Chip ist ausgeschaltet"
+    gh.router = sign(router("26.98.0.0"))
+    expect(st[k3].state is True and await zigbee("/update/check?what=", "Version 26.98.0.0 gefunden") and await until(lambda: st[z].latest_version == "26.98.0.0"), "Schalter fuer den Zigbee-Chip: an")
+    zb_log = lambda: [s for s in log if s.startswith("ZB")]
+    log.clear()
+    x.switch_command(k3, False)
+    ok = await until(lambda: st[k3].state is False and st[d["zigbee_firmware"]].state == "off")
+    s = status()
+    expect(ok and zb_log() == ["ZB aus"] and s["cfg"]["zb_on"] == 0 and st[d["zigbee_netz"]].missing_state and st[d["zigbee_kanal"]].missing_state and st[k2].missing_state, f"  aus: Firmware {st[d['zigbee_firmware']].state}, Netz, Kanal und Sendeleistung unbekannt")
+    expect(st[z].missing_state and not s["upd"][1]["new"] and s["upd"][1]["msg"] == off and st[z].release_summary == "The Zigbee chip is turned off", f"  kein Update: {st[z].release_summary}")
+    x.update_command(z, E.UpdateCommand.INSTALL)
+    await asyncio.sleep(1.5)
+    r = web("/config", b"zb_on=0")
+    expect(zb_log() == ["ZB aus"] and not st[z].in_progress and r["ok"], "  Installieren aus Home Assistant tut nichts, noch einmal ausschalten auch nicht")
+    r = web("/config", b"zb_on=1")
+    expect(r["ok"] and await until(lambda: st[k3].state is True and st[k2].state == 0 and not st[k2].missing_state and st[z].latest_version == "26.98.0.0") and zb_log() == ["ZB aus", "ZB ein"], "  aus der Weboberflaeche wieder ein, Home Assistant sieht es")
     # noch einmal aus der Weboberflaeche, dort auch mit geloeschtem Zigbee-Netz
     zb = router("26.99.0.0")
     gh.router = sign(zb)
@@ -509,13 +526,13 @@ async def main():
     expect(i.name == "dgw-a1b2c3" and i.mac_address == "04:CF:8C:A1:B2:C3" and i.esphome_version == VERSION and i.api_encryption_supported and i.api_encryption_provisionable and i.webserver_port == 80 and i.friendly_name == "Xiaomi Gateway 2", f"Geraet: {i.name} {i.mac_address} {i.model} {i.manufacturer} {i.friendly_name} API {c.api_version}")
     ents, svcs = await c.list_entities_services()
     by = {e.object_id: e for e in ents}
-    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "zigbee_sendeleistung", "firmware", "zigbee_update", *WAKE, *PRESS} and len(svcs) == 4 and all(e.name.isascii() for e in ents), "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
+    expect(set(by) == {"licht", "lautsprecher", "ton", "sirene", "helligkeit", "taster", "neustart", "wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "zigbee_sendeleistung", "zigbee_chip", "firmware", "zigbee_update", *WAKE, *PRESS} and len(svcs) == 4 and all(e.name.isascii() for e in ents), "Entitaeten: " + ", ".join(f"{type(e).__name__}={e.name}" for e in ents))
     expect(by["licht"].effects == ["Steady", "Blink", "Fast blink", "Flash", "Pulse", "SOS", "Rainbow"] and by["licht"].supported_color_modes == [35], f"Effekte {by['licht'].effects}")
     expect(len(by["ton"].options) == 14 and {"Knock on the door", "Barking dog", "Crowing rooster"} < set(by["ton"].options) and all(o.isascii() for o in by["ton"].options), f"Toene {by['ton'].options}")
     f = by["lautsprecher"].supported_formats
     expect([(x.format, x.sample_rate, x.num_channels, x.purpose, x.sample_bytes) for x in f] == [("wav", 22050, 1, 0, 2), ("wav", 22050, 1, 1, 2)], f"Formate, Funktionen {E.MediaPlayerEntityFeature(by['lautsprecher'].feature_flags)!r}")
     off = {e.object_id for e in ents if e.disabled_by_default}
-    expect(off == {"wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal"} and all(by[k].entity_category == E.EntityCategory.DIAGNOSTIC for k in off), "Diagnose-Sensoren sind da, aber deaktiviert, alles andere aktiviert")
+    expect(off == {"wlan_signal", "laufzeit", "wlan_abbrueche", "letzter_neustart", "zigbee_firmware", "zigbee_netz", "zigbee_kanal", "zigbee_chip"} and all(by[k].entity_category == (E.EntityCategory.CONFIG if k == "zigbee_chip" else E.EntityCategory.DIAGNOSTIC) for k in off), "Diagnose-Sensoren und der Schalter fuer den Zigbee-Chip sind da, aber deaktiviert, alles andere aktiviert")
     svc, sig, old, old_sig = svcs
     expect([(s.name, [a.name for a in s.args]) for s in svcs] == [("play_sound", ["sound", "duration", "volume"]), ("light_signal", ["color", "effect", "duration", "brightness"]), ("ton_abspielen", ["ton", "dauer", "lautstaerke"]), ("licht_signal", ["farbe", "effekt", "dauer", "helligkeit"])],
            f"Aktionen, die frueheren Namen gelten weiter: {[s.name for s in svcs]}")
@@ -818,14 +835,14 @@ async def main():
     # Werkseinstellungen: alles, was gespeichert ist, gilt nach dem Neustart nicht mehr
     web = lambda path, data=b"": json.load(urllib.request.urlopen(urllib.request.Request(f"http://{IP}:8180{path}", data, {"X-DGW": "1"})))
     status = lambda: json.load(urllib.request.urlopen(f"http://{IP}:8180/status"))
-    new = b"wk_on=1&wk_time=300&wk_days=65&wk_tone=gong&wk_vol=11&wk_light=7&wk_snooze=3&ntp=fritz.box&tz=UTC0&volume=33&night=1&warn=1&warn_tone=gong&btn_stop=0&btn_light=1&hostname=Flur&upd_git=0&lux_raw=400&lux_ref=500&night_lx=77&zb_dbm=-7&dev_name=Gateway%20K%C3%BCche&web_pass=geheim"
+    new = b"wk_on=1&wk_time=300&wk_days=65&wk_tone=gong&wk_vol=11&wk_light=7&wk_snooze=3&ntp=fritz.box&tz=UTC0&volume=33&night=1&warn=1&warn_tone=gong&btn_stop=0&btn_light=1&hostname=Flur&upd_git=0&lux_raw=400&lux_ref=500&night_lx=77&zb_dbm=-7&zb_on=0&dev_name=Gateway%20K%C3%BCche&web_pass=geheim"
     before = start_again()
     first = status()["cfg"]
     web("/config", new)
     start_again(before)
     r = urllib.request.Request(f"http://{IP}:8180/status", headers={"Authorization": "Basic " + base64.b64encode(b"admin:geheim").decode()})
     kept = json.load(urllib.request.urlopen(r))["cfg"]
-    expect(kept["volume"] == 33 and kept["hostname"] == "Flur" and kept["btn_light"] == 1 and kept["lux_ref"] == 500 and kept["night_lx"] == 77 and (kept["zb_dbm"], kept["dev_name"]) == (-7, "Gateway Küche") and (kept["wk_on"], kept["wk_time"], kept["wk_days"], kept["wk_tone"], kept["wk_vol"], kept["wk_light"], kept["wk_snooze"], kept["ntp"], kept["tz"]) == (1, 300, 65, "gong", 11, 7, 3, "fritz.box", "UTC0"), "Einstellungen ueberleben den Neustart")
+    expect(kept["volume"] == 33 and kept["hostname"] == "Flur" and kept["btn_light"] == 1 and kept["lux_ref"] == 500 and kept["night_lx"] == 77 and (kept["zb_dbm"], kept["zb_on"], kept["dev_name"]) == (-7, 0, "Gateway Küche") and (kept["wk_on"], kept["wk_time"], kept["wk_days"], kept["wk_tone"], kept["wk_vol"], kept["wk_light"], kept["wk_snooze"], kept["ntp"], kept["tz"]) == (1, 300, 65, "gong", 11, 7, 3, "fritz.box", "UTC0"), "Einstellungen ueberleben den Neustart")
     r = urllib.request.Request(f"http://{IP}:8180/factory", b"", {"X-DGW": "1", "Authorization": r.headers["Authorization"]})
     expect(json.load(urllib.request.urlopen(r))["ok"], "Werkseinstellungen")
     start_again(before)
