@@ -20,6 +20,8 @@
     "commit": "77dcd25a72509eb83f72b033d219b1d40cd8eb95",
     "tag": "STABLE-2_2_1_RELEASE",
     "tags": "STABLE-(\\d+)_(\\d+)_(\\d+)_RELEASE",
+    "patch": "lwip-2.2.1.patch",
+    "patch-sha256": "6f1088f6a8363d045fb204d79f1efeeeba8ae0ea51469f897458fa5dbfbc5e49",
     "laden": true
   },
   "paho.mqtt.embedded-c": {

@@ -2,3 +2,5 @@
 zigbee/*.patch binary
 *.sh text eol=lf
 *.wav binary
+# die Summe steht in mw320/fremd.json
+mw320/patches/*.patch text eol=lf

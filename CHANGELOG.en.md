@@ -2,6 +2,10 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.10
+
+- **Security in the network part:** lwIP, the network part of the firmware, has closed several holes since its last version 2.2.1 but has not released a new version yet. Nine of these fixes are now in the firmware. Without them, a device in the same network could use deliberately malformed packets (ARP, IP, TCP, DHCP) to make the gateway read beyond the end of a packet or to upset a connection. No case of anybody using this is known. Operation and settings stay the same
+
 ## 0.9.9
 
 - **Turning off the Zigbee chip:** If you use the gateway only as a speaker, light or alarm clock, you can turn the Zigbee chip off completely under **Zigbee > Zigbee chip**. It then sends and receives nothing any more, also after a restart. It keeps its firmware and its network. Home Assistant has the switch "Zigbee chip" for this, directly and over MQTT. It is disabled there at first

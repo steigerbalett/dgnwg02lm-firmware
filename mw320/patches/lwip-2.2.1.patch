@@ -1,0 +1,215 @@
+Sicherheitskorrekturen aus dem Hauptzweig von lwIP nach 2.2.1, unveraendert uebernommen, nur die Teile,
+die in dieser Firmware stecken (IPv4, TCP, DHCP, ARP). Lizenz wie lwIP (BSD). Commits:
+  3d896ba0 tcp_in: Add bounds check for next option byte
+  56b29f8b ip4_frag: fix potential NULL-pointer access on memory errors
+  73b45e26 dhcp: fixed out-of-bounds read if a single DHCP option spans over more than 2 pbufs
+  6a3a9442 tcp_in: implement missing seqno checks in SYN_RCVD state
+  3b94c1ab tcp: fix receiving out-of-window segment with TCP_QUEUE_OOSEQ==1
+  777e6d40 tcp: fix Denial-of-Service via FIN-copy after window trimming in tcp_receive()
+  dc08cf7e etharp: restore missing etharp_input length check
+  d5523bbf ip4: Add length check in ip4_input
+  102f8ffb ip4: Verify packet len before reading UDP header
+Sobald es eine neuere Fassung von lwIP gibt, die sie enthaelt, faellt diese Datei weg.
+
+diff --git a/src/core/ipv4/dhcp.c b/src/core/ipv4/dhcp.c
+index 12e00683..03f363f3 100644
+--- a/src/core/ipv4/dhcp.c
++++ b/src/core/ipv4/dhcp.c
+@@ -1693,18 +1693,16 @@ decode_next:
+         }
+       }
+     }
+-    if (offset >= q->len) {
++    while ((q != NULL) && (offset >= q->len)) {
+       offset = (u16_t)(offset - q->len);
+       offset_max = (u16_t)(offset_max - q->len);
+-      if (offset < offset_max) {
+-        q = q->next;
+-        LWIP_DHCP_INPUT_ERROR("next pbuf was null", q != NULL, return ERR_VAL;);
+-        options = (u8_t *)q->payload;
+-      } else {
+-        /* We've run out of bytes, probably no end marker. Don't proceed. */
+-        return ERR_BUF;
+-      }
++      q = q->next;
++    }
++    if (q == NULL) {
++      /* We've run out of bytes, probably no end marker. Don't proceed. */
++      return ERR_BUF;
+     }
++    options = (u8_t *)q->payload;
+   }
+   /* is this an overloaded message? */
+   if (dhcp_option_given(dhcp, DHCP_OPTION_IDX_OVERLOAD)) {
+diff --git a/src/core/ipv4/etharp.c b/src/core/ipv4/etharp.c
+index 3092dc94..83ea66b4 100644
+--- a/src/core/ipv4/etharp.c
++++ b/src/core/ipv4/etharp.c
+@@ -650,6 +650,20 @@ etharp_input(struct pbuf *p, struct netif *netif)
+ 
+   LWIP_ERROR("netif != NULL", (netif != NULL), return;);
+ 
++  /* drop short ARP packets: we have to check for p->len instead of p->tot_len
++     here since a struct etharp_hdr is pointed to p->payload, so it musn't be
++     chained! (regression re-fix: this check existed prior to commit 31778193
++     in 2016 and was accidentally dropped during a refactor) */
++  if (p->len < SIZEOF_ETHARP_HDR) {
++    LWIP_DEBUGF(ETHARP_DEBUG | LWIP_DBG_TRACE | LWIP_DBG_LEVEL_WARNING,
++                ("etharp_input: packet dropped, too short (%"U16_F"/%"U16_F")\n",
++                 p->tot_len, (u16_t)SIZEOF_ETHARP_HDR));
++    ETHARP_STATS_INC(etharp.lenerr);
++    ETHARP_STATS_INC(etharp.drop);
++    pbuf_free(p);
++    return;
++  }
++
+   hdr = (struct etharp_hdr *)p->payload;
+ 
+   /* RFC 826 "Packet Reception": */
+diff --git a/src/core/ipv4/ip4.c b/src/core/ipv4/ip4.c
+index e044bff2..4b156087 100644
+--- a/src/core/ipv4/ip4.c
++++ b/src/core/ipv4/ip4.c
+@@ -475,6 +475,13 @@ ip4_input(struct pbuf *p, struct netif *inp)
+   IP_STATS_INC(ip.recv);
+   MIB2_STATS_INC(mib2.ipinreceives);
+ 
++  if (p->len < IP_HLEN) {
++    pbuf_free(p);
++    IP6_STATS_INC(ip.lenerr);
++    IP6_STATS_INC(ip.drop);
++    return ERR_OK;
++  }
++
+   /* identify the IP header */
+   iphdr = (struct ip_hdr *)p->payload;
+   if (IPH_V(iphdr) != 4) {
+@@ -612,7 +619,7 @@ ip4_input(struct pbuf *p, struct netif *inp)
+    */
+   if (netif == NULL) {
+     /* remote port is DHCP server? */
+-    if (IPH_PROTO(iphdr) == IP_PROTO_UDP) {
++    if ((IPH_PROTO(iphdr) == IP_PROTO_UDP) && (p->len >= (iphdr_hlen + UDP_HLEN))) {
+       const struct udp_hdr *udphdr = (const struct udp_hdr *)((const u8_t *)iphdr + iphdr_hlen);
+       LWIP_DEBUGF(IP_DEBUG | LWIP_DBG_TRACE, ("ip4_input: UDP packet to DHCP client port %"U16_F"\n",
+                                               lwip_ntohs(udphdr->dest)));
+diff --git a/src/core/ipv4/ip4_frag.c b/src/core/ipv4/ip4_frag.c
+index 53031447..2652487b 100644
+--- a/src/core/ipv4/ip4_frag.c
++++ b/src/core/ipv4/ip4_frag.c
+@@ -175,19 +175,21 @@ ip_reass_free_complete_datagram(struct ip_reassdata *ipr, struct ip_reassdata *p
+ 
+   MIB2_STATS_INC(mib2.ipreasmfails);
+ #if LWIP_ICMP
+-  iprh = (struct ip_reass_helper *)ipr->p->payload;
+-  if (iprh->start == 0) {
+-    /* The first fragment was received, send ICMP time exceeded. */
+-    /* First, de-queue the first pbuf from r->p. */
+-    p = ipr->p;
+-    ipr->p = iprh->next_pbuf;
+-    /* Then, copy the original header into it. */
+-    SMEMCPY(p->payload, &ipr->iphdr, IP_HLEN);
+-    icmp_time_exceeded(p, ICMP_TE_FRAG);
+-    clen = pbuf_clen(p);
+-    LWIP_ASSERT("pbufs_freed + clen <= 0xffff", pbufs_freed + clen <= 0xffff);
+-    pbufs_freed = (u16_t)(pbufs_freed + clen);
+-    pbuf_free(p);
++  if (ipr->p != NULL) {
++    iprh = (struct ip_reass_helper *)ipr->p->payload;
++    if (iprh->start == 0) {
++      /* The first fragment was received, send ICMP time exceeded. */
++      /* First, de-queue the first pbuf from r->p. */
++      p = ipr->p;
++      ipr->p = iprh->next_pbuf;
++      /* Then, copy the original header into it. */
++      SMEMCPY(p->payload, &ipr->iphdr, IP_HLEN);
++      icmp_time_exceeded(p, ICMP_TE_FRAG);
++      clen = pbuf_clen(p);
++      LWIP_ASSERT("pbufs_freed + clen <= 0xffff", pbufs_freed + clen <= 0xffff);
++      pbufs_freed = (u16_t)(pbufs_freed + clen);
++      pbuf_free(p);
++    }
+   }
+ #endif /* LWIP_ICMP */
+ 
+diff --git a/src/core/tcp_in.c b/src/core/tcp_in.c
+index 1b17e40f..2e7373f2 100644
+--- a/src/core/tcp_in.c
++++ b/src/core/tcp_in.c
+@@ -937,6 +937,27 @@ tcp_process(struct tcp_pcb *pcb)
+           tcp_rexmit(pcb);
+         }
+       } else if (flags & TCP_ACK) {
++        /* Check sequence-number acceptability before completing the
++         * handshake or notifying the application. */
++        if (pcb->rcv_wnd == 0) {
++          /* Window cannot be 0 here, just drop the packet. */
++          LWIP_DEBUGF(TCP_DEBUG, ("TCP has zero rcv_wnd in SYN_RCVD.\n"));
++          return ERR_OK;
++        } else {
++          u32_t wnd_end = pcb->rcv_nxt + pcb->rcv_wnd - 1;
++          u32_t seq_end = seqno + tcplen - 1;
++
++          if (tcplen == 0) {
++            if (!TCP_SEQ_BETWEEN(seqno, pcb->rcv_nxt, wnd_end)) {
++              tcp_ack_now(pcb);
++              return ERR_OK;
++            }
++          } else if (!TCP_SEQ_BETWEEN(seqno, pcb->rcv_nxt, wnd_end) &&
++                     !TCP_SEQ_BETWEEN(seq_end, pcb->rcv_nxt, wnd_end)) {
++            tcp_ack_now(pcb);
++            return ERR_OK;
++          }
++        }
+         /* expected ACK number? */
+         if (TCP_SEQ_BETWEEN(ackno, pcb->lastack + 1, pcb->snd_nxt)) {
+           pcb->state = ESTABLISHED;
+@@ -1516,6 +1537,14 @@ tcp_receive(struct tcp_pcb *pcb)
+               /* inseg cannot have FIN here (already processed above) */
+               if ((TCPH_FLAGS(next->tcphdr) & TCP_FIN) != 0 &&
+                   (TCPH_FLAGS(inseg.tcphdr) & TCP_SYN) == 0) {
++                /* Copying the FIN consumes one more sequence number. If inseg
++                   was already trimmed to fill the receive window, that extra
++                   byte would push tcplen past rcv_wnd and underflow the window
++                   update below. Leave the FIN segment on ooseq to be processed
++                   once the window has advanced. */
++                if (tcplen >= pcb->rcv_wnd) {
++                  break;
++                }
+                 TCPH_SET_FLAG(inseg.tcphdr, TCP_FIN);
+                 tcplen = TCP_TCPLEN(&inseg);
+               }
+@@ -1651,7 +1680,21 @@ tcp_receive(struct tcp_pcb *pcb)
+         /* We get here if the incoming segment is out-of-sequence. */
+ 
+ #if TCP_QUEUE_OOSEQ
+-        /* We queue the segment on the ->ooseq queue. */
++        /* The segment start was checked against the receive window, but its
++         * right edge may still extend beyond it. Trim before queuing so that
++         * dequeuing the segment cannot consume more than the remaining window. */
++         right_wnd_edge = pcb->rcv_nxt + pcb->rcv_wnd - seqno;
++         if ((TCPH_FLAGS(inseg.tcphdr) & TCP_FIN) && (inseg.len >= right_wnd_edge)) {
++           /* FIN consumes one sequence number after the payload. */
++           TCPH_FLAGS_SET(inseg.tcphdr, TCPH_FLAGS(inseg.tcphdr) & ~(unsigned int)TCP_FIN);
++         }
++         if (inseg.len > right_wnd_edge) {
++           inseg.len = (u16_t)right_wnd_edge;
++           pbuf_realloc(inseg.p, inseg.len);
++         }
++         tcplen = TCP_TCPLEN(&inseg);
++
++         /* We queue the segment on the ->ooseq queue. */
+         if (pcb->ooseq == NULL) {
+           pcb->ooseq = tcp_seg_copy(&inseg);
+ #if LWIP_TCP_SACK_OUT
+@@ -1904,6 +1947,10 @@ static u8_t
+ tcp_get_next_optbyte(void)
+ {
+   u16_t optidx = tcp_optidx++;
++  if (optidx >= tcphdr_optlen) {
++    /* Return 0 for any excess reads (like length fields) */
++    return LWIP_TCP_OPT_EOL;
++  }
+   if ((tcphdr_opt2 == NULL) || (optidx < tcphdr_opt1len)) {
+     u8_t *opts = (u8_t *)tcphdr + TCP_HLEN;
+     return opts[optidx];

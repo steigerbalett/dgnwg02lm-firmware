@@ -2,6 +2,10 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.10
+
+- **Sicherheit im Netzwerkteil:** lwIP, der Netzwerkteil der Firmware, hat seit seiner letzten Fassung 2.2.1 mehrere Lücken geschlossen, aber noch keine neue Fassung herausgegeben. Neun dieser Korrekturen stecken jetzt in der Firmware. Ohne sie konnte ein Gerät im selben Netz mit absichtlich falsch gebauten Paketen (ARP, IP, TCP, DHCP) erreichen, dass das Gateway über das Ende eines Pakets hinaus liest oder eine Verbindung aus dem Tritt kommt. Dass das jemand ausgenutzt hat, ist nicht bekannt. Bedienung und Einstellungen bleiben gleich
+
 ## 0.9.9
 
 - **Zigbee-Chip ausschalten:** Wer das Gateway nur als Lautsprecher, Licht oder Wecker nutzt, schaltet den Zigbee-Chip unter **Zigbee > Zigbee-Chip** ganz aus. Er sendet und empfängt dann nichts mehr, auch nach einem Neustart. Seine Firmware und sein Netz behält er. In Home Assistant gibt es dafür den Schalter "Zigbee chip", direkt und über MQTT. Er ist dort zuerst deaktiviert

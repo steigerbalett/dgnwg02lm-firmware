@@ -8,7 +8,7 @@ Der Code der Firmware liegt in `../app`. Hier ist alles, was sie mit dem Marvell
 |---|---|
 | Marvell-SDK | WMSDK mw320 aus amazon-freertos, "Marvell Use License Agreement for public github" |
 | FreeRTOS | FreeRTOS-Kernel V10.4.3-LTS-Patch-3, FPU wird benutzt |
-| Netzwerk | lwIP 2.2.1 |
+| Netzwerk | lwIP 2.2.1 mit den Sicherheitskorrekturen aus `patches` |
 | Firmware des WLAN-Chips | 14.88.36.p135, steckt gepackt in der `.bin` und passt genau zum Treiber daneben |
 | Größe | 568 KB, Initial-Version 397 KB, Platz ist für je 1024 KB |
 
