@@ -2,6 +2,12 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.11
+
+- **Koppeln wirft den Router nicht mehr zurück:** Jede Zigbee-Nachricht trägt einen Zähler, und andere Geräte verwerfen alles, was nicht über dem zuletzt gehörten Wert liegt. "Kopplung starten" und das Entfernen in Zigbee2MQTT oder ZHA haben ihn bisher auf null gesetzt. Geräte, die den alten Wert noch kannten, ignorierten den Router dann stunden- oder tagelang. Ab Router-Firmware 26.10.0.7 läuft der Zähler weiter. Beim ersten Start springt er einmal so weit vor, dass auch die Folgen früherer Kopplungen vorbei sind. Der Router muss dafür nicht neu angelernt werden
+- **Koppeln ohne Programmiermodus:** Das Gateway bittet den Router, sein Netz selbst zu vergessen. Den Speicher des Zigbee-Chips löscht es nur noch, wenn der Router nicht antwortet
+- **Diagnose:** Unter `/diag` steht bei `[Zigbee-Chip]` der "Rahmenzaehler". Er darf nie kleiner werden
+
 ## 0.9.10
 
 - **Sicherheit im Netzwerkteil:** lwIP, der Netzwerkteil der Firmware, hat seit seiner letzten Fassung 2.2.1 mehrere Lücken geschlossen, aber noch keine neue Fassung herausgegeben. Neun dieser Korrekturen stecken jetzt in der Firmware. Ohne sie konnte ein Gerät im selben Netz mit absichtlich falsch gebauten Paketen (ARP, IP, TCP, DHCP) erreichen, dass das Gateway über das Ende eines Pakets hinaus liest oder eine Verbindung aus dem Tritt kommt. Dass das jemand ausgenutzt hat, ist nicht bekannt. Bedienung und Einstellungen bleiben gleich

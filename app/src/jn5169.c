@@ -364,8 +364,9 @@ static int bl_refused(void)
 #define APP_POWER 0x0B	/* since zigbee/0006.patch, sets the transmit power to
 			 * the byte with it, "Power: +10 dBm" */
 #define POWER_SINCE "26.10.0.4"
+#define APP_COUNT 0x0C	/* since zigbee/0009.patch, "Counter: 0001062345" */
 #define APP_PING  0x10
-#define APP_ERASE 0x12
+#define APP_ERASE 0x12	/* since zigbee/0009.patch the counter stays */
 
 /* one command, with a byte of data or NULL; the answer goes to rx, "" = none */
 static int app_send(uint8_t cmd, const int8_t *data, char *rx, int size,
@@ -711,7 +712,16 @@ int jn_diag(char *o, int ol)
 	int n = snprintf(o, ol, "[Zigbee-Chip]\n%sChip-ID %08lx, belegt %d, "
 			 "Anfragen %u\n", held ? "ausgeschaltet\n" : "",
 			 (unsigned long)bl_id, jn_busy, trc_n);
+	char rx[40], *p = NULL;
 
+	if (!take(rx, sizeof(rx))) {
+		if (!app_ask(APP_COUNT, rx, sizeof(rx), 100))
+			p = strstr(rx, "Counter: ");
+		release();
+	}
+	if (p && n < ol - 80)	/* must never fall, not even by pairing */
+		n += snprintf(o + n, ol - n, "Rahmenzaehler %lu\n",
+			      strtoul(p + 9, NULL, 10));
 	for (; i < trc_n && n < ol - 80; i++) {
 		struct trace *t = &trc[i % TRACE];
 		n += snprintf(o + n, ol - n, "%02x @%08lx: %d (%s), %d/%d Bytes, "
@@ -906,30 +916,32 @@ int jn_restart(char *msg, int msglen)
 }
 
 /* The router firmware looks for an open network as long as its EEPROM holds no
- * network: erase it through the bootloader and start the firmware. If the
- * bootloader of a locked chip refuses, the router firmware does it. */
+ * network. It is asked to forget its network itself, because it keeps the frame
+ * counter then: other devices ignore a router that starts to count again. Only
+ * if it does not answer, the bootloader erases the whole EEPROM. */
 int jn_pair(char *msg, int msglen)
 {
-	int ret = -1, st;
+	int ret = -1, st = 0;
 
 	if (take(msg, msglen) < 0)
 		return -1;
-	st = bl_connect(msg, msglen);
-	if (st == 0) {
-		st = bl_erase_eeprom();
-		bl_leave();
-		if (st == 0 || app_cmd(APP_ERASE, "Erase") == 0) {
-			snprintf(msg, msglen, "Der Router sucht jetzt ein "
-				 "offenes Zigbee-Netz");
-			ret = 0;
-		} else {
-			snprintf(msg, msglen, "Altes Netz nicht loeschbar: %s "
-				 "(Code %d), und die Router-Firmware antwortet "
-				 "nicht", bl_text(st), st);
-		}
+	if (app_cmd(APP_ERASE, "Erase") == 0) {
+		ret = 0;
 	} else {
+		if (bl_connect(msg, msglen) == 0) {
+			st = bl_erase_eeprom();
+			ret = st ? -1 : 0;
+			if (st)
+				snprintf(msg, msglen, "Altes Netz nicht "
+					 "loeschbar: %s (Code %d), und die "
+					 "Router-Firmware antwortet nicht",
+					 bl_text(st), st);
+		}
 		bl_leave();
 	}
+	if (ret == 0)
+		snprintf(msg, msglen, "Der Router sucht jetzt ein offenes "
+			 "Zigbee-Netz");
 	release();
 	return ret;
 }

@@ -2,6 +2,12 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.11
+
+- **Pairing no longer sets the router back:** Every Zigbee message carries a counter, and other devices drop everything that is not above the value they heard last. "Start pairing" and removing the router in Zigbee2MQTT or ZHA used to set it to zero. Devices that still knew the old value then ignored the router for hours or days. From router firmware 26.10.0.7 on the counter goes on. At the first start it jumps ahead once, far enough that the effects of earlier pairings are over as well. The router does not have to be paired again for this
+- **Pairing without the programming mode:** The gateway asks the router to forget its network by itself. It only erases the memory of the Zigbee chip if the router does not answer
+- **Diagnosis:** `/diag` shows the "Rahmenzaehler" (frame counter) under `[Zigbee-Chip]`. It must never become smaller
+
 ## 0.9.10
 
 - **Security in the network part:** lwIP, the network part of the firmware, has closed several holes since its last version 2.2.1 but has not released a new version yet. Nine of these fixes are now in the firmware. Without them, a device in the same network could use deliberately malformed packets (ARP, IP, TCP, DHCP) to make the gateway read beyond the end of a packet or to upset a connection. No case of anybody using this is known. Operation and settings stay the same

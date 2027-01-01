@@ -65,6 +65,8 @@ KNOWN = {     # SHA-256 der ersten 200 und der letzten 256 Bytes: Version, Laeng
     "d4b8133cf969e1040259e4eb060820f11d7876cf31a8579c779848ecb8795aba": ("0.9.9 initial", 0x63300),
     "9e81808dc16c7162279d28ef60c0307df1ab47ff3a68cc4a48af7c29c2bb41af": ("0.9.10", 0x8e94c),
     "79eb17006d0e7a1998d0012f4c089418f5869bf178601059327f05fa38eee6a4": ("0.9.10 initial", 0x63400),
+    "c6b35f5d7f8061945501ba1f2702d6e3fc20caed2afd007f939cbdf904331159": ("0.9.11", 0x8e9ac),
+    "185d22a4bbfcc2411e339ffee2d3f6c3de18a4ffd0d30ce05d1af26fd5b1cd80": ("0.9.11 initial", 0x63400),
 }
 
 

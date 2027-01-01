@@ -1,0 +1,338 @@
+From c2a04b54c1c23cdf5e3aeef39f14110db62c0197 Mon Sep 17 00:00:00 2001
+From: steigerbalett <steigerbalett@users.noreply.github.com>
+Date: Fri, 1 Jan 2027 02:10:00 +0100
+Subject: [PATCH] Keep the frame counter over a factory reset
+
+Other devices drop frames whose counter does not exceed the last one they
+have seen from this address. Pairing erased the counter together with the
+network, so devices that still knew the old value ignored the router for
+hours or days. Zigbee 3.0 asks for a counter that never starts again.
+
+Keep it in a record of its own that is always ahead of the counter and
+survives a leave request and the serial command 0x0012. Without a record,
+after an update from an older version or an erased EEPROM, skip about a
+million values. The serial command 0x000C tells the counter. Version
+26.10.0.7.
+---
+ README.md                 |   6 ++
+ makefile                  |   3 +-
+ src/PDM_IDs.h             |   5 +-
+ src/app_frame_counter.c   | 134 ++++++++++++++++++++++++++++++++++++++
+ src/app_frame_counter.h   |  16 +++++
+ src/app_main.c            |   4 ++
+ src/app_router_node.c     |   5 ++
+ src/app_serial_commands.c |   7 ++
+ 8 files changed, 177 insertions(+), 3 deletions(-)
+ create mode 100644 src/app_frame_counter.c
+ create mode 100644 src/app_frame_counter.h
+
+diff --git a/README.md b/README.md
+index 6a3c008..1c60571 100644
+--- a/README.md
++++ b/README.md
+@@ -69,6 +69,12 @@ The router reports its device temperature to the coordinator every 4 minutes, so
+ 
+ On the serial line the command `0x0009` tells how many of these reports in a row have not been acknowledged, for example `Network: joined 15, +10 dBm, ack 00`.
+ 
++## Frame counter
++
++Every Zigbee frame carries a counter, and other devices drop frames of a router whose counter starts again. The router therefore keeps its counter when it leaves a network or is paired again, as Zigbee 3.0 asks for. Only an erased EEPROM loses it, for example when a programmer erases the whole chip. The router then skips about a million values to be on the safe side.
++
++On the serial line the command `0x000C` tells the counter, for example `Counter: 0001062345`.
++
+ ## Building firmware
+ 
+ Use GitHub Codespaces or VS Code Dev Containers for a preconfigured environment,
+diff --git a/makefile b/makefile
+index 859d05b..977bd41 100644
+--- a/makefile
++++ b/makefile
+@@ -16,7 +16,7 @@ SERIAL_COMMANDS ?= 1
+ CFLAGS += -DSERIAL_COMMANDS=$(SERIAL_COMMANDS)
+ 
+ # Application version
+-VERSION_STRING ?= 26.10.0.6
++VERSION_STRING ?= 26.10.0.7
+ CFLAGS         += -DVERSION_STRING=\"$(VERSION_STRING)\"
+ 
+ # Application build date
+@@ -125,6 +125,7 @@ APPSRC += app_green_power.c
+ APPSRC += app_reporting.c
+ APPSRC += app_serial_commands.c
+ APPSRC += app_device_temperature.c
++APPSRC += app_frame_counter.c
+ APPSRC += app_heartbeat.c
+ APPSRC += app_uart.c
+ APP_ZPSCFG = app.zpscfg
+diff --git a/src/PDM_IDs.h b/src/PDM_IDs.h
+index 7ea70f3..392f08e 100644
+--- a/src/PDM_IDs.h
++++ b/src/PDM_IDs.h
+@@ -6,8 +6,9 @@
+ #ifndef PDM_IDS_H
+ #define PDM_IDS_H
+ 
+-#define PDM_ID_APP_NODE_STATE 0x0001U
+-#define PDM_ID_APP_REPORTS    0x0002U
++#define PDM_ID_APP_NODE_STATE    0x0001U
++#define PDM_ID_APP_REPORTS       0x0002U
++#define PDM_ID_APP_FRAME_COUNTER 0x0003U
+ 
+ #define PDM_ID_APP_GP_PROXY_TABLE 0x0100U
+ 
+diff --git a/src/app_frame_counter.c b/src/app_frame_counter.c
+new file mode 100644
+index 0000000..10fec9c
+--- /dev/null
++++ b/src/app_frame_counter.c
+@@ -0,0 +1,134 @@
++/**
++ * @file  app_frame_counter.c
++ * @brief Keeps the outgoing network frame counter over a factory reset
++ * @details Every secured frame carries a counter. The other devices remember the
++ * highest value they have seen from an address and drop frames that do not exceed
++ * it, as a protection against replayed frames. The address of this router never
++ * changes, so its counter must never start again either: after a pairing with a
++ * counter of 0 the devices that still know the old value would ignore the router
++ * until it has counted up to it, which takes hours or days. Zigbee 3.0 asks for
++ * the same (Base Device Behaviour, reset to factory defaults).
++ *
++ * The stack stores its counter together with the network and loses it with it.
++ * So this file keeps a record of its own that survives both ways to forget the
++ * network, the leave request and the serial command. It is always ahead of the
++ * counter: a start goes on from the stored value and never repeats one.
++ */
++
++#include <jendefs.h>
++
++/* Application */
++#include "PDM_IDs.h"
++#include "app_frame_counter.h"
++#include "app_pdm.h"
++
++/* SDK JN-SW-4170 */
++#include "dbg.h"
++#include "zps_apl_af.h"
++#include "zps_apl_zdo.h"
++#include "zps_nwk_nib.h"
++
++#ifndef TRACE_FRAME_COUNTER
++#define TRACE_FRAME_COUNTER FALSE
++#endif
++
++#define APP_FRAME_COUNTER_MAGIC 0x4C524601UL /* LR + F (FrameCounter) + revision 1 */
++
++/* The record is written again after half of this, every start skips at most this. */
++#define FRAME_COUNTER_BLOCK 8192UL
++
++/* Without a record the EEPROM was erased from outside or comes from a version that
++ * has lost the counter at every pairing. Nobody knows how far it had been, so skip
++ * more than such a router sends in months. 32 bits leave room for 4095 of these. */
++#define FRAME_COUNTER_SKIP 0x00100000UL
++
++typedef struct {
++    APP_PDM_tsHeader sHeader;
++    uint32 u32Reserved;
++} APP_tsFrameCounterRecord;
++
++PRIVATE uint32 *APP_pu32GetStackCounter(void);
++
++PRIVATE uint32 u32Highest;  /* the counter must not fall below */
++PRIVATE uint32 u32Reserved; /* as stored, no frame has carried this value yet */
++
++/**
++ * @brief Restores the counter. Call after the stack has loaded its own records.
++ */
++PUBLIC void APP_vFrameCounterInit(void)
++{
++    APP_tsFrameCounterRecord sRecord;
++
++    u32Highest = *APP_pu32GetStackCounter();
++
++    if (!APP_PDM_bReadRecord(PDM_ID_APP_FRAME_COUNTER, &sRecord, sizeof(sRecord), APP_FRAME_COUNTER_MAGIC)) {
++        u32Highest += FRAME_COUNTER_SKIP;
++    }
++    else if (u32Highest < sRecord.u32Reserved) {
++        u32Highest = sRecord.u32Reserved;
++    }
++
++    APP_vFrameCounterSave();
++    APP_vFrameCounterGuard();
++}
++
++/**
++ * @brief Takes care that the counter never falls and that the record stays ahead.
++ * @details Called in the main loop, so it does not matter at which point of joining
++ * or leaving the stack starts its counter again.
++ */
++PUBLIC void APP_vFrameCounterGuard(void)
++{
++    uint32 *pu32Counter = APP_pu32GetStackCounter();
++
++    if (*pu32Counter < u32Highest) {
++        DBG_vPrintf(TRACE_FRAME_COUNTER, "FC: %lu raised to %lu\n", *pu32Counter, u32Highest);
++        *pu32Counter = u32Highest;
++    }
++    else {
++        u32Highest = *pu32Counter;
++    }
++
++    if ((u32Highest + (FRAME_COUNTER_BLOCK / 2U)) > u32Reserved) {
++        APP_vFrameCounterSave();
++    }
++}
++
++/**
++ * @brief Writes the record. Call when all records have been deleted.
++ */
++PUBLIC void APP_vFrameCounterSave(void)
++{
++    APP_tsFrameCounterRecord sRecord;
++
++    u32Reserved = u32Highest + FRAME_COUNTER_BLOCK;
++    sRecord.u32Reserved = u32Reserved;
++    DBG_vPrintf(TRACE_FRAME_COUNTER, "FC: %lu, store %lu\n", u32Highest, u32Reserved);
++    APP_PDM_bSaveRecord(PDM_ID_APP_FRAME_COUNTER, &sRecord, sizeof(sRecord), APP_FRAME_COUNTER_MAGIC);
++}
++
++/**
++ * @brief Describes the counter as text for the serial command.
++ */
++PUBLIC const char *APP_pcGetFrameCounter(void)
++{
++    static char acCounter[] = "Counter: 0000000000";
++    uint32 u32Rest;
++    uint8 i;
++
++    APP_vFrameCounterGuard();
++    u32Rest = u32Highest;
++    for (i = sizeof(acCounter) - 2U; i >= 9U; i--) {
++        acCounter[i] = (char)('0' + (u32Rest % 10U));
++        u32Rest /= 10U;
++    }
++    return acCounter;
++}
++
++/**
++ * @brief Returns the place where the stack keeps its outgoing frame counter.
++ */
++PRIVATE uint32 *APP_pu32GetStackCounter(void)
++{
++    return &ZPS_psNwkNibGetHandle(ZPS_pvAplZdoGetNwkHandle())->sTbl.u32OutFC;
++}
+diff --git a/src/app_frame_counter.h b/src/app_frame_counter.h
+new file mode 100644
+index 0000000..7e26c20
+--- /dev/null
++++ b/src/app_frame_counter.h
+@@ -0,0 +1,16 @@
++/**
++ * @file  app_frame_counter.h
++ * @brief Keeps the outgoing network frame counter over a factory reset
++ */
++
++#ifndef APP_FRAME_COUNTER_H
++#define APP_FRAME_COUNTER_H
++
++#include <jendefs.h>
++
++PUBLIC void APP_vFrameCounterInit(void);
++PUBLIC void APP_vFrameCounterGuard(void);
++PUBLIC void APP_vFrameCounterSave(void);
++PUBLIC const char *APP_pcGetFrameCounter(void);
++
++#endif /* APP_FRAME_COUNTER_H */
+diff --git a/src/app_main.c b/src/app_main.c
+index 19dc65f..e67db2f 100644
+--- a/src/app_main.c
++++ b/src/app_main.c
+@@ -7,6 +7,7 @@
+ 
+ /* Application */
+ #include "app_device_temperature.h"
++#include "app_frame_counter.h"
+ #include "app_green_power.h"
+ #include "app_heartbeat.h"
+ #include "app_main.h"
+@@ -64,6 +65,9 @@ PUBLIC void APP_vMainLoop(void)
+          * routes packets and generates BDB events */
+         zps_taskZPS();
+ 
++        /* The stack may have started its frame counter again. */
++        APP_vFrameCounterGuard();
++
+         /* Processes BDB event queue */
+         bdb_taskBDB();
+ 
+diff --git a/src/app_router_node.c b/src/app_router_node.c
+index e59f1ae..5066f88 100644
+--- a/src/app_router_node.c
++++ b/src/app_router_node.c
+@@ -11,6 +11,7 @@
+ /* Application */
+ #include "PDM_IDs.h"
+ #include "app_device_temperature.h"
++#include "app_frame_counter.h"
+ #include "app_green_power.h"
+ #include "app_heartbeat.h"
+ #include "app_main.h"
+@@ -108,6 +109,9 @@ PUBLIC void APP_vInitialiseRouter(void)
+         DBG_vPrintf(TRACE_APP, "ZPS: Initialisation failed status=%02x\n", eZpsStatus);
+     }
+ 
++    /* Continue the frame counter from before the last factory reset. */
++    APP_vFrameCounterInit();
++
+     /* Apply after stack initialisation, which resets the MAC and PHY. */
+     APP_vSetTxPower();
+ 
+@@ -634,6 +638,7 @@ PRIVATE void APP_vFactoryResetRecords(void)
+     APP_vLoadDefaultReports();
+     APP_vRestoreGreenPowerDefaults();
+     ZPS_vSaveAllZpsRecords();
++    APP_vFrameCounterSave();
+ }
+ 
+ #if TRACE_APP
+diff --git a/src/app_serial_commands.c b/src/app_serial_commands.c
+index df54b33..be21d0d 100644
+--- a/src/app_serial_commands.c
++++ b/src/app_serial_commands.c
+@@ -6,6 +6,7 @@
+ #include <jendefs.h>
+ 
+ /* Application */
++#include "app_frame_counter.h"
+ #include "app_main.h"
+ #include "app_pdm.h"
+ #include "app_router_node.h"
+@@ -36,6 +37,7 @@ enum {
+     E_SC_MSG_GET_NETWORK_STATE = 0x0009,
+     E_SC_MSG_GET_VERSION = 0x000A,
+     E_SC_MSG_TX_POWER = 0x000B,
++    E_SC_MSG_GET_FRAME_COUNTER = 0x000C,
+     E_SC_MSG_RESET = 0x0011,
+     E_SC_MSG_ERASE_PERSISTENT_DATA = 0x0012
+ };
+@@ -167,6 +169,10 @@ PRIVATE void APP_vProcessCommand(uint8 u8Command, const uint8 *pu8Data)
+         APP_vSendSerialMessage(APP_pcGetTxPower());
+         break;
+ 
++    case E_SC_MSG_GET_FRAME_COUNTER:
++        APP_vSendSerialMessage(APP_pcGetFrameCounter());
++        break;
++
+     case E_SC_MSG_RESET:
+         APP_vSendSerialMessage("Reset...........");
+         vAHI_SwReset();
+@@ -176,6 +182,7 @@ PRIVATE void APP_vProcessCommand(uint8 u8Command, const uint8 *pu8Data)
+         APP_vSendSerialMessage("Erase PDM.......");
+         APP_vSendSerialMessage("Reset...........");
+         APP_PDM_vDeleteAllRecords();
++        APP_vFrameCounterSave();
+         vAHI_SwReset();
+         break;
+ 
+-- 
+2.43.0
+

@@ -2,7 +2,7 @@
 
 **Deutsch** | [English](README.en.md)
 
-Der Zigbee-Chip bekommt den [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) von Igor Listopad (Apache-2.0). Die sieben Patches ergänzen das Xiaomi Gateway 2 (DGNWG02LM), serielle Befehle, die Abfragen, ob der Router in einem Netz ist, mit welcher Leistung er sendet und welche Version er hat, die einstellbare Sendeleistung und die regelmäßige Meldung an den Koordinator. Sie gehören zum Stand `b2d4e98`.
+Der Zigbee-Chip bekommt den [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) von Igor Listopad (Apache-2.0). Die neun Patches ergänzen das Xiaomi Gateway 2 (DGNWG02LM), serielle Befehle, die Abfragen, ob der Router in einem Netz ist, mit welcher Leistung er sendet und welche Version er hat, die einstellbare Sendeleistung, die regelmäßige Meldung an den Koordinator und den Rahmenzähler, der beim Koppeln weiterläuft. Sie gehören zum Stand `b2d4e98`.
 
 Fertig liegt sie als `LumiRouter-DGNWG02LM.bin` in jedem [Release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases). Wie sie auf den Chip kommt, steht in der [Anleitung](../docs/Anleitung.md#9-zigbee-chip).
 
@@ -26,11 +26,11 @@ make install
 make BOARD=DGNWG02LM
 ```
 
-`--keep-cr` ist wichtig, weil ein Teil der Dateien Windows-Zeilenenden hat. Das Ergebnis ist `build/LumiRouter-DGNWG02LM.bin`. Ohne `BUILD_DATE=20261226` steht das Datum von heute darin, die Prüfsumme ist dann eine andere.
+`--keep-cr` ist wichtig, weil ein Teil der Dateien Windows-Zeilenenden hat. Das Ergebnis ist `build/LumiRouter-DGNWG02LM.bin`. Ohne `BUILD_DATE=20270101` steht das Datum von heute darin, die Prüfsumme ist dann eine andere.
 
 ## Fassung
 
-Das ergibt Version 26.10.0.6. Am Gerät laufen die ersten sieben Patches. Zwei Dinge sind dort noch nicht bestätigt: eine andere Sendeleistung als +10 dBm und die Meldung an den Koordinator, die der Router erst mit dem achten Patch wirklich sendet. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
+Das ergibt Version 26.10.0.7. Am Gerät laufen die ersten sieben Patches. Drei Dinge sind dort noch nicht bestätigt: eine andere Sendeleistung als +10 dBm, die Meldung an den Koordinator, die der Router erst mit dem achten Patch wirklich sendet, und der Rahmenzähler aus dem neunten. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
 
 ## Sendeleistung
 
@@ -45,6 +45,14 @@ Der Router meldet die Temperatur des Chips alle 4 Minuten an den Koordinator (Ad
 Die Antwort auf `0x0009` nennt, wie viele Meldungen in Folge unbestätigt blieben: `Network: joined 15, +10 dBm, ack 00`, vor dem ersten Ergebnis `ack --`. Nach acht startet der Chip neu, aber nur wenn der Koordinator seit dem letzten Start schon einmal geantwortet hat.
 
 Der siebte Patch vergrößert auch die Warteschlange `BDB_QUEUE_SIZE` von 3 auf 24 Plätze. War sie voll, verwarf das SDK die Nachricht, gab aber ihren Puffer nicht frei. Nach zehn verlorenen Puffern hätte der Router nichts mehr beantwortet, obwohl er weiter Nachrichten anderer Geräte weitergibt. Das ist aus dem Quelltext geschlossen und am Gerät nicht nachgestellt.
+
+## Rahmenzähler
+
+Jeder gesicherte Zigbee-Rahmen trägt einen Zähler. Andere Geräte merken sich den höchsten Wert einer Adresse und verwerfen alles, was nicht darüber liegt. Bis 26.10.0.6 löschte das Koppeln den Zähler zusammen mit dem Netz, und Geräte, die den alten Wert noch kannten, ignorierten den Router, bis er ihn wieder erreicht hatte. Das konnte Stunden oder Tage dauern. Zigbee 3.0 verlangt deshalb, dass der Zähler auch beim Zurücksetzen erhalten bleibt.
+
+Der neunte Patch führt dafür einen eigenen Eintrag im EEPROM, der dem Zähler immer voraus ist. Er übersteht das Koppeln über den seriellen Befehl `0x0012` und das Entfernen in Zigbee2MQTT oder ZHA. Fehlt er, also nach dem Update von einer älteren Version oder nach dem Löschen des EEPROM von außen, überspringt der Router einmal 1048576 Werte. Der Zähler hat 32 Bit, das reicht über 4000 Mal.
+
+Der serielle Befehl `0x000C` liest den Zähler, die Antwort ist zum Beispiel `Counter: 0001062345`. Die Firmware des Gateways zeigt ihn in der Diagnose unter `[Zigbee-Chip]` als "Rahmenzaehler". Er darf nie kleiner werden, auch nicht durch das Koppeln.
 
 ## Weitergeben
 

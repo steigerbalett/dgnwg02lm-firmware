@@ -22,7 +22,7 @@ MINI = ["ota.c", "rescue.c"]
 # steht dort, aber nur in /diag, /log, im HTTP-Kopf oder in einer Adresse
 NOT_SHOWN = re.compile("|".join([
     r"\n", r"^\W*$", r'^[\[{,"\]]', r"^[a-z_0-9./:-]+ ?:?$", r"\.(h|c|txt|bin)$", r"^[a-z]+/", r"^/", "HTTP/", "^https?:", "WWW-", r'\\"',
-    "^(Version|Network|Power): ", "^Unknown command", "^GET ", "^User-Agent", "^Connection: ", "^on bri", "^DGNWG02LM Firmware", "^Erase$", "^Pins ", "^SS",
+    "^(Version|Network|Power|Counter): ", "^Unknown command", "^GET ", "^User-Agent", "^Connection: ", "^on bri", "^DGNWG02LM Firmware", "^Erase$", "^Pins ", "^SS",
     "^PC 0x", "^dgw-", "^%s%s", "^(Bad Request|Unauthorized|Forbidden|Not Found|Conflict|Length Required|Payload|Request Header|Internal Server)",
     "^Das Gateway kennt diese"]))
 fails = 0

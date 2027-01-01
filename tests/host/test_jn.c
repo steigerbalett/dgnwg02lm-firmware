@@ -43,7 +43,10 @@ int main(int argc, char **argv) {
 	{ int k;
 	  read_status = 0xf7; rc = flash(img, n, 0, msg); read_status = 0; EXPECT(rc == 0 && strstr(msg, "gesperrt") && !memcmp(jf, img + 4, n - 4), "Flashen trotz Lesesperre: %s", msg);
 	  flip_reads = 2; rc = flash(img, n, 0, msg); EXPECT(rc == 0 && strstr(msg, "geprueft"), "zwei gestoerte Antworten beim Pruefen: wiederholt, %s", msg);
-	  ee_erased = 0; EXPECT(!jn_pair(msg, sizeof msg) && ee_erased == 1 && !in_bl && !jn_busy, "Kopplung: %s", msg);
+	  ee_erased = app_erased = 0; k = resets; EXPECT(!jn_pair(msg, sizeof msg) && app_erased == 1 && !ee_erased && resets == k && !in_bl && !jn_busy, "Kopplung: der Router loescht sein Netz selbst und behaelt seinen Rahmenzaehler, %s", msg);
+	  router = 0; EXPECT(!jn_pair(msg, sizeof msg) && ee_erased == 1 && strstr(msg, "sucht jetzt") && !in_bl && !jn_busy, "  antwortet er nicht, loescht der Bootloader: %s", msg); lost_id = 99; EXPECT(jn_pair(msg, sizeof msg) < 0 && strstr(msg, "keine Antwort") && !in_bl && !jn_busy, "  auch der nicht: %s", msg); lost_id = 0; router = 1;
+	  { static char o[4000]; static const unsigned long f[] = { 1062345, 4294967295UL }; for (int i = 0; i < 2; i++) { char w[40]; snprintf(w, sizeof w, "\nRahmenzaehler %lu\n", f[i]); frames = f[i]; jn_diag(o, sizeof o); EXPECT(strstr(o, w) && !jn_busy && !baud, "Diagnose:%.*s", (int)strlen(w) - 1, w); }
+	    frames = 0; jn_diag(o, sizeof o); EXPECT(!strstr(o, "Rahmenzaehler"), "  aeltere Router kennen die Frage nicht"); router = 0; jn_diag(o, sizeof o); EXPECT(!strstr(o, "Rahmenzaehler") && strstr(o, "Chip-ID"), "  Router stumm"); router = 1; frames = 5; jn_busy = 1; jn_diag(o, sizeof o); EXPECT(!strstr(o, "Rahmenzaehler") && strstr(o, "belegt 1") && jn_busy == 1, "  waehrend des Flashens wird er nicht gefragt"); jn_busy = 0; jn_diag(o, 100); EXPECT(strlen(o) < 100, "  passt in kleinen Puffer"); frames = 0; }
 	  k = resets; EXPECT(!jn_restart(msg, sizeof msg) && resets == k + 1 && !in_bl, "%s", msg); }
 	/* Verhalten wie auf dem Geraet: Lesen und EEPROM-Loeschen verweigert (CRP 1) */
 	locked = 1; {
