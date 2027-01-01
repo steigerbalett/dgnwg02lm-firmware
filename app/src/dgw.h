@@ -330,6 +330,7 @@ extern volatile int lux_adc[2];
 void button_event(const char *type);	/* in api.c */
 
 /* ---- jn5169.c ---- */
+void jn_hold(void);
 void jn_init(void);
 void jn_set_on(int on);		/* 0 = stays in reset, no radio at all */
 int jn_flash_begin(uint32_t total, int erase_eeprom, char *msg, int msglen);
@@ -347,6 +348,7 @@ const char *jn_version_text(void);	/* for people */
 int jn_joined(int *channel);
 /* minutes the coordinator has not answered, 0 = it does, -1 = not known */
 int jn_quiet(void);
+int jn_reviving(void);	/* 1 = it will restart the silent chip soon */
 #define JN_DBM_MIN -32
 #define JN_DBM_MAX 10
 int jn_power(int *dbm);		/* transmit power, 0 = not known */

@@ -2,6 +2,12 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.12
+
+- **Zigbee-Chip nach dem Einschalten:** Es kam vor, dass der Zigbee-Chip nach dem Einschalten stumm blieb und erst nach einem Klick auf "Nur neu starten" wieder im Netz war. Das Gateway startet ihn jetzt selbst neu, wenn er 15 Sekunden lang nicht antwortet. Es versucht das dreimal. Sein Netz behält der Chip dabei
+- **Kein doppelter Start mehr:** Mit dem Strom lief der Zigbee-Chip bisher schon an, bevor das Gateway ihn richtig gestartet hat. Jetzt hält es ihn vom ersten Augenblick an fest, bis es so weit ist
+- **Anzeige und Diagnose:** Die Weboberfläche fragt einen stummen Chip alle 5 Sekunden statt einmal je Minute. Unter `/diag` steht, wann er zum ersten Mal geantwortet hat und wie oft das Gateway ihn neu gestartet hat
+
 ## 0.9.11
 
 - **Koppeln wirft den Router nicht mehr zurück:** Jede Zigbee-Nachricht trägt einen Zähler, und andere Geräte verwerfen alles, was nicht über dem zuletzt gehörten Wert liegt. "Kopplung starten" und das Entfernen in Zigbee2MQTT oder ZHA haben ihn bisher auf null gesetzt. Geräte, die den alten Wert noch kannten, ignorierten den Router dann stunden- oder tagelang. Ab Router-Firmware 26.10.0.7 läuft der Zähler weiter. Beim ersten Start springt er einmal so weit vor, dass auch die Folgen früherer Kopplungen vorbei sind. Der Router muss dafür nicht neu angelernt werden

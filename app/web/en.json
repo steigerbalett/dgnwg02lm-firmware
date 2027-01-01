@@ -328,6 +328,7 @@
   "sucht sein Zigbee-Netz wieder": "looking for its Zigbee network again",
   "Router läuft, meldet sein Netz aber nicht": "the router runs but does not report its network",
   "Router-Firmware antwortet nicht": "the router firmware does not answer",
+  "Router-Firmware antwortet noch nicht, das Gateway startet den Chip gleich neu": "the router firmware does not answer yet, the gateway will restart the chip soon",
   "beschäftigt": "busy",
   "Fertig: Der Router ist mit dem Zigbee-Netz verbunden (Kanal {}).": "Done: The router is connected to the Zigbee network (channel {}).",
   "Der Router sucht ein offenes Netz. Ob er verbunden ist, siehst du in Zigbee2MQTT oder ZHA. Damit es auch hier steht, braucht der Zigbee-Chip die Router-Firmware ab Version 26.10.0.1.": "The router is looking for an open network. Zigbee2MQTT or ZHA show whether it is connected. To see it here too, the Zigbee chip needs the router firmware from version 26.10.0.1 on.",

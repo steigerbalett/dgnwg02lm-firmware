@@ -735,6 +735,9 @@ static void h_net(int fd)
 			      dbm, jn_power_can());
 	if (quiet >= 0)
 		n += snprintf(js + n, sizeof(js) - n, ",\"quiet\":%d", quiet);
+	if (!strcmp(net, "none"))
+		n += snprintf(js + n, sizeof(js) - n, ",\"retry\":%d",
+			      jn_reviving());
 	n += snprintf(js + n, sizeof(js) - n, "}");
 	send_resp(fd, 200, "application/json", js, n);
 }

@@ -2,6 +2,12 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.12
+
+- **Zigbee chip after power-on:** Sometimes the Zigbee chip stayed silent after power-on and only came back to the network after a click on "Only restart". The gateway now restarts it by itself when it has not answered for 15 seconds. It tries this three times. The chip keeps its network
+- **No double start any more:** With the power the Zigbee chip used to start running before the gateway started it properly. Now the gateway holds it from the first moment until it is ready
+- **Display and diagnosis:** The web interface asks a silent chip every 5 seconds instead of once a minute. `/diag` shows when it answered for the first time and how often the gateway has restarted it
+
 ## 0.9.11
 
 - **Pairing no longer sets the router back:** Every Zigbee message carries a counter, and other devices drop everything that is not above the value they heard last. "Start pairing" and removing the router in Zigbee2MQTT or ZHA used to set it to zero. Devices that still knew the old value then ignored the router for hours or days. From router firmware 26.10.0.7 on the counter goes on. At the first start it jumps ahead once, far enough that the effects of earlier pairings are over as well. The router does not have to be paired again for this

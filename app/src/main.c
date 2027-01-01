@@ -229,6 +229,9 @@ int main(void)
 	wmprintf("\r\n[dgw] DGNWG02LM Firmware " DGW_NAME
 		 " (" __DATE__ " " __TIME__ ")\r\n");
 	gpio_drv_init();
+#ifndef DGW_MINI
+	jn_hold();
+#endif
 	if (app_psm_init() != WM_SUCCESS)
 		wmprintf("[dgw] PSM nicht verfuegbar\r\n");
 	crash_init();

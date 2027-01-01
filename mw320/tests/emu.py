@@ -370,12 +370,16 @@ class Zigbee:
         self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.7"
         self.ack = b"00"        # so oft hat der Koordinator zuletzt nicht geantwortet
         self.count = 1062345    # Rahmenzaehler, bleibt beim Koppeln
+        self.hang = self.hangs = 0      # haengt, und so oft beim naechsten Start
         self.bad = self.next = 0        # ab dieser Adresse scheitert das Schreiben, next = nach dem naechsten Loeschen
 
     def pin(self, no, level):
         if no == 1 and level and not self.pins[1]:
             self.boot, self.buf = not self.pins[0], b""
             self.w.log("zigbee", "Programmiermodus" if self.boot else "Neustart")
+            if not self.boot:
+                self.hang = self.hangs > 0
+                self.hangs -= self.hang
             if not self.boot and self.written:      # ein leerer Chip antwortet nicht
                 m = re.search(rb"Version: ([0-9.]+)", self.flash)
                 self.version = m[1] if m else b"" if self.flash[0] == 255 else b"26.10.0.7"
@@ -385,6 +389,8 @@ class Zigbee:
 
     def byte(self, b, baud):
         if not self.pins[1] or abs(baud / (38400 if self.boot else 115200) - 1) > 0.03:
+            return
+        if self.hang and not self.boot:
             return
         self.buf += bytes((b,))
         if self.boot:
@@ -1157,6 +1163,8 @@ class World:
                 self.zigbee.net = v
             elif k == "zigbee-ack":
                 self.zigbee.ack = v
+            elif k == "zigbee-stumm":
+                self.zigbee.hangs = v
             elif k == "zigbee-fehler":
                 self.zigbee.next = v
             elif k == "speicher":

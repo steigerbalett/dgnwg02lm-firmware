@@ -77,18 +77,30 @@ static void ms(int t)
 	os_thread_sleep(os_msec_to_ticks(t));
 }
 
+static uint32_t mute_since;	/* no answer since then, 0 = it answers */
+
 static void jn_run(void)
 {
 	pin_out(JN_BOOT, 1);
 	pin_out(JN_RESET, 0);
 	ms(200);
 	pin_out(JN_RESET, 1);
+	mute_since = os_ticks_to_msec(os_ticks_get()) | 1;
+}
+
+/* First thing after power-on. The chip has started by itself then, with any level
+ * at its boot pin. Without this jn_init() would break it off somewhere in its
+ * start, perhaps while it writes to its EEPROM. */
+void jn_hold(void)
+{
+	GPIO_PinMuxFun(JN_BOOT, GPIO0_GPIO0);
+	GPIO_PinMuxFun(JN_RESET, GPIO1_GPIO1);
+	pin_out(JN_BOOT, 1);
+	pin_out(JN_RESET, 0);
 }
 
 void jn_init(void)
 {
-	GPIO_PinMuxFun(JN_BOOT, GPIO0_GPIO0);
-	GPIO_PinMuxFun(JN_RESET, GPIO1_GPIO1);
 	uart_drv_init(UART1_ID, UART_8BIT);
 	if (cfg.zb_on)
 		jn_run();
@@ -432,6 +444,58 @@ static volatile int hurry;	/* 1 = jn_poll() asks at once */
 static volatile unsigned changes;
 static volatile int empty;	/* erased, and no complete firmware since then */
 
+/* ---- a router that stays silent ----
+ * Seen after power-on: no answer until somebody restarted the chip by hand. So
+ * the gateway does that itself, but only a few times until the next answer: a
+ * chip without a firmware that knows the commands will never give one. */
+#define REVIVE_MAX 3
+#define REVIVE_MS 15000		/* silent for so long, then twice, four times */
+static int tries;		/* since the last answer */
+static int revived, revived_bl;	/* since the start, last one in the bootloader */
+static uint32_t first_answer;	/* ms after the start */
+
+/* 1 = no answer, but the gateway will still restart the chip */
+int jn_reviving(void)
+{
+	return mute_since && tries < REVIVE_MAX && !empty;
+}
+
+static void answered(void)
+{
+	if (!first_answer)
+		first_answer = os_ticks_to_msec(os_ticks_get()) | 1;
+	if (tries)
+		wmprintf("[jn] Die Router-Firmware antwortet wieder\r\n");
+	mute_since = 0;
+	tries = 0;
+}
+
+static void not_answered(void)
+{
+	uint32_t now = os_ticks_to_msec(os_ticks_get()) | 1;
+	uint8_t id[8];
+
+	if (!mute_since)
+		mute_since = now;
+	if (!jn_reviving() || silent < 2 ||	/* one may get lost */
+	    now - mute_since < (uint32_t)REVIVE_MS << tries)
+		return;
+	/* for the diagnosis: does it wait in the bootloader? */
+	revived_bl = 0;
+	if (uart_at(38400) == 0) {
+		bl_flush();
+		revived_bl = bl_call(0x32, NULL, 0, 0x33, id, sizeof(id), NULL,
+				     300) == 0;
+	}
+	revived++;
+	tries++;
+	wmprintf("[jn] Keine Antwort seit %lu s, Neustart %d von %d, "
+		 "Programmiermodus %d\r\n",
+		 (unsigned long)(now - mute_since) / 1000, tries, REVIVE_MAX,
+		 revived_bl);
+	bl_leave();
+}
+
 static void set_version(const char *v)
 {
 	if (!strcmp(v, version))
@@ -542,6 +606,7 @@ static void settle(void)
 	if (held) {
 		pin_out(JN_BOOT, 1);
 		pin_out(JN_RESET, 0);
+		mute_since = 0;
 	} else {
 		jn_run();
 	}
@@ -550,6 +615,7 @@ static void settle(void)
 	set_power(0, 0);
 	set_version("");
 	silent = 0;
+	tries = 0;
 	hurry = 1;
 	changes++;
 }
@@ -570,8 +636,11 @@ void jn_poll(void)
 	uint32_t now = os_ticks_to_msec(os_ticks_get());
 	int ch;
 
-	if (jn_busy || !cfg.zb_on || (!hurry && last && now - last <
-			(uint32_t)(version[0] && !silent ? 60000 : 20000)))
+	uint32_t pause = version[0] && !silent ? 60000 : 20000;
+
+	if (!version[0] && jn_reviving())	/* the gateway has just started */
+		pause = 5000;
+	if (jn_busy || !cfg.zb_on || (!hurry && last && now - last < pause))
 		return;
 	hurry = 0;
 	last = now | 1;
@@ -658,6 +727,7 @@ const char *jn_net(int *channel)
 		}
 	}
 	if (strcmp(ret, "none")) {
+		answered();
 		silent = 0;
 		set_power(known, dbm);
 		find_version(strcmp(ret, "old") != 0);
@@ -666,12 +736,15 @@ const char *jn_net(int *channel)
 			ack = -1;
 		set_quiet(ack < ACK_LOST ? (ack < 0 ? -1 : 0) : ack * ACK_MINUTES);
 		want_power();
-	} else if (silent < 3 && ++silent == 3) {	/* not just starting */
-		if (joined >= 0)
-			set_net(0, 0);
-		set_power(0, 0);
-		set_quiet(-1);
-		set_version("");
+	} else {
+		if (silent < 3 && ++silent == 3) {	/* not just starting */
+			if (joined >= 0)
+				set_net(0, 0);
+			set_power(0, 0);
+			set_quiet(-1);
+			set_version("");
+		}
+		not_answered();
 	}
 	release();
 	return ret;
@@ -722,6 +795,13 @@ int jn_diag(char *o, int ol)
 	if (p && n < ol - 80)	/* must never fall, not even by pairing */
 		n += snprintf(o + n, ol - n, "Rahmenzaehler %lu\n",
 			      strtoul(p + 9, NULL, 10));
+	if (first_answer && n < ol - 80)
+		n += snprintf(o + n, ol - n, "erste Antwort nach %lu s\n",
+			      (unsigned long)first_answer / 1000);
+	if (revived && n < ol - 80)
+		n += snprintf(o + n, ol - n, "%d mal neu gestartet, weil keine "
+			      "Antwort kam%s\n", revived, revived_bl ?
+			      ", zuletzt im Programmiermodus" : "");
 	for (; i < trc_n && n < ol - 80; i++) {
 		struct trace *t = &trc[i % TRACE];
 		n += snprintf(o + n, ol - n, "%02x @%08lx: %d (%s), %d/%d Bytes, "
@@ -892,6 +972,7 @@ out:
 	bl_leave();
 	if (ret == 0) {
 		empty = 0;
+		tries = 0;
 		started = forget == 2 ? app_cmd(APP_ERASE, "Erase") == 0 :
 			  app_cmd(APP_PING, "command") == 0;
 		l = strlen(msg);
@@ -910,6 +991,7 @@ int jn_restart(char *msg, int msglen)
 	if (take(msg, msglen) < 0)
 		return -1;
 	jn_run();
+	tries = 0;
 	release();
 	snprintf(msg, msglen, "Zigbee-Chip neu gestartet");
 	return 0;
