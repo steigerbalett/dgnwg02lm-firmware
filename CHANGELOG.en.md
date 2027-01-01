@@ -2,6 +2,11 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.13
+
+- **The Zigbee router no longer pushes itself forward:** So far it gave the best rating to every radio link from about -81 dBm. Other routers therefore sent their messages through the gateway even when the connection barely held and better ways existed. From router firmware 26.10.0.8 on, the best rating starts at about -67 dBm. Links that could be used before can still be used, and nothing has to be paired again
+- **Update the Zigbee chip as well:** The new router firmware does not come with the update of the gateway, you install it afterwards under **Zigbee > Flash the Zigbee chip**
+
 ## 0.9.12
 
 - **Zigbee chip after power-on:** Sometimes the Zigbee chip stayed silent after power-on and only came back to the network after a click on "Only restart". The gateway now restarts it by itself when it has not answered for 15 seconds. It tries this three times. The chip keeps its network

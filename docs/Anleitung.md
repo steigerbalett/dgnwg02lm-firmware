@@ -271,7 +271,7 @@ Mach das in der Weboberfläche und nicht über das Update in Home Assistant, dor
 1. **Zigbee > Zigbee-Chip flashen** öffnen und "Chip-Info" drücken. Beginnt die Antwort mit `JN5169, Chip-ID`, ist der Chip erreichbar.
 2. **"Zigbee-Netz löschen (EEPROM)" anhaken.** Dort liegen noch Daten der alten Firmware. Der Haken gehört nur zum allerersten Flashen.
 3. Die Router-Firmware auswählen, auf einem der beiden Wege:
-   - **Von GitHub:** Unter **System > Nach Updates suchen** "Jetzt suchen" drücken. Danach steht unter **Zigbee > Zigbee-Chip flashen** der Knopf "Version 26.10.0.7 installieren", oder eine neuere. Das Gateway lädt die Datei selbst und prüft ihre Unterschrift.
+   - **Von GitHub:** Unter **System > Nach Updates suchen** "Jetzt suchen" drücken. Danach steht unter **Zigbee > Zigbee-Chip flashen** der Knopf "Version 26.10.0.8 installieren", oder eine neuere. Das Gateway lädt die Datei selbst und prüft ihre Unterschrift.
    - **Als Datei:** `LumiRouter-DGNWG02LM.bin` aus dem [neuesten Release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases/latest) herunterladen, "Datei wählen", dann "Flashen".
 4. 1 bis 3 Minuten warten und so lange den Strom nicht trennen. Zum Schluss meldet die Seite, dass der Router läuft, und bei "Installiert" steht die neue Version.
 5. In Zigbee2MQTT oder ZHA das Anlernen einschalten, dann in der Weboberfläche unter **Router anlernen** "Kopplung starten" drücken. Steht dort "mit dem Zigbee-Netz verbunden" und ein Kanal, ist der Router fertig.
@@ -371,6 +371,7 @@ Der Flash hat zwei Plätze für die Firmware, Bank A und Bank B.
 | "Zigbee transmit power" ist unbekannt | Die Router-Firmware ist älter als 26.10.0.4, die [neueste einspielen](#später-aktualisieren) |
 | Zigbee2MQTT meldet den Router als offline, die Weboberfläche zeigt aber "verbunden" | Die [neueste Router-Firmware einspielen](#später-aktualisieren), ab 26.10.0.6 siehst du, [ob der Koordinator antwortet](#verbindung-zum-koordinator). Tut er das nicht, liegt es meist an der Funkstrecke: das Gateway anders aufstellen, einen Router dazwischen setzen oder die [Sendeleistung](#sendeleistung) erhöhen |
 | Seit dem neuen Anlernen erreicht der Router den Koordinator oder Geräte in der Nähe schlecht | Mit einer Router-Firmware vor 26.10.0.7 begann ein Zähler beim Koppeln von vorn, und andere Geräte ignorierten den Router stunden- oder tagelang. Die [neueste einspielen](#später-aktualisieren), neu koppeln musst du danach nicht |
+| Andere Zigbee-Router sind schlechter erreichbar oder verstummen, seit der Zigbee-Chip läuft | Mit einer Router-Firmware vor 26.10.0.8 zog das Gateway auch über schwache Funkstrecken Nachrichten an. Die [neueste einspielen](#später-aktualisieren). Bleibt es dabei, das Gateway anders aufstellen oder den [Zigbee-Chip ausschalten](#zigbee-chip-ausschalten) |
 | Zigbee: "Router-Firmware antwortet nicht" | Das Gateway startet den Chip bis zu dreimal selbst neu, das dauert höchstens etwa zwei Minuten. Bleibt es dabei, die [Router-Firmware aufspielen](#9-zigbee-chip) |
 | Zigbee-Chip "ausgeschaltet" | Unter **Zigbee > Zigbee-Chip** wieder [einschalten](#zigbee-chip-ausschalten) |
 | Der Router findet kein Netz | Ist das Anlernen in Zigbee2MQTT oder ZHA noch eingeschaltet? Es endet dort nach einigen Minuten. Der Router sucht alle 10 Sekunden weiter |

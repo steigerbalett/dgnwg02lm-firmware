@@ -1,0 +1,171 @@
+From 65e60f7e350c124515f227a1cb8d4e32880122ed Mon Sep 17 00:00:00 2001
+From: steigerbalett <steigerbalett@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 00:20:00 +0100
+Subject: [PATCH] Rate weak radio links as weak
+
+The stack gives link cost 1, the best one, to everything from LQI 51, on
+JN5169 about -81 dBm. Neighbours therefore send their messages through this
+router even over a link that is about to break.
+
+Give cost 1 only from about -67 dBm, 2 from -74 dBm and 3 from -84 dBm. From
+LQI 50 down the values are those of the stack, so its limits for joining,
+routes and the packet filter do not move. Version 26.10.0.8.
+---
+ README.md             |  4 +++
+ makefile              |  3 ++-
+ src/app_link_cost.c   | 63 +++++++++++++++++++++++++++++++++++++++++++
+ src/app_link_cost.h   | 13 +++++++++
+ src/app_router_node.c |  4 +++
+ 5 files changed, 86 insertions(+), 1 deletion(-)
+ create mode 100644 src/app_link_cost.c
+ create mode 100644 src/app_link_cost.h
+
+diff --git a/README.md b/README.md
+index c3fed85..98bf70b 100644
+--- a/README.md
++++ b/README.md
+@@ -75,6 +75,10 @@ Every Zigbee frame carries a counter, and other devices drop frames of a router
+ 
+ On the serial line the command `0x000C` tells the counter, for example `Counter: 0001062345`.
+ 
++## Link cost
++
++Zigbee routers add up link costs, 1 for the best link up to 7 for the worst, to find the best way, and they tell their neighbours how well they receive them. The NXP stack gives the best rating to everything from about -81 dBm up, so a router at the edge of its range looks like a perfect relay. This firmware gives cost 1 only from about -67 dBm, 2 from -74 dBm and 3 from -84 dBm. Weaker links keep the rating of the stack, so no link is lost.
++
+ ## Building firmware
+ 
+ Use GitHub Codespaces or VS Code Dev Containers for a preconfigured environment,
+diff --git a/makefile b/makefile
+index 977bd41..f09a819 100644
+--- a/makefile
++++ b/makefile
+@@ -16,7 +16,7 @@ SERIAL_COMMANDS ?= 1
+ CFLAGS += -DSERIAL_COMMANDS=$(SERIAL_COMMANDS)
+ 
+ # Application version
+-VERSION_STRING ?= 26.10.0.7
++VERSION_STRING ?= 26.10.0.8
+ CFLAGS         += -DVERSION_STRING=\"$(VERSION_STRING)\"
+ 
+ # Application build date
+@@ -127,6 +127,7 @@ APPSRC += app_serial_commands.c
+ APPSRC += app_device_temperature.c
+ APPSRC += app_frame_counter.c
+ APPSRC += app_heartbeat.c
++APPSRC += app_link_cost.c
+ APPSRC += app_uart.c
+ APP_ZPSCFG = app.zpscfg
+ 
+diff --git a/src/app_link_cost.c b/src/app_link_cost.c
+new file mode 100644
+index 0000000..e010eb6
+--- /dev/null
++++ b/src/app_link_cost.c
+@@ -0,0 +1,63 @@
++/**
++ * @file  app_link_cost.c
++ * @brief Rates the radio links to other devices
++ * @details Zigbee routers pick their routes by adding up link costs, 1 for the best
++ * link up to 7 for the worst, and tell their neighbours the cost of receiving them.
++ * The stack rates everything from LQI 51 as 1. On JN5169 that is about -81 dBm, so a
++ * link that is about to break looks as good as one in the same room, and neighbours
++ * send their messages through this router although better ways exist. Each of these
++ * messages can get lost on its next hop.
++ *
++ * So only strong links cost 1 here. From LQI 50 down the values are those of the
++ * stack: its limits for joining (3), for routes (4) and for the packet filter (5)
++ * stay where they are, and no link that could be used before is lost.
++ */
++
++#include <jendefs.h>
++
++/* Application */
++#include "app_link_cost.h"
++
++/* SDK JN-SW-4170 */
++#include "zps_nwk_nib.h"
++
++/* Documented by NXP (JN-UG-3113, 5.10.3) and part of the library, but missing in the
++ * headers of this SDK. */
++extern PUBLIC void ZPS_vNwkLinkCostCallbackRegister(void *pvFn);
++
++PRIVATE uint8 APP_u8LinkCost(uint8 u8Lqi);
++
++/**
++ * @brief Registers the rating. Call before ZPS_eAplAfInit().
++ */
++PUBLIC void APP_vLinkCostInit(void)
++{
++    ZPS_vNwkLinkCostCallbackRegister((void *)APP_u8LinkCost);
++}
++
++/**
++ * @brief Turns the signal strength of a neighbour into a link cost.
++ * @details JN5169: power in dBm = (7 * LQI - 1970) / 20, approximately.
++ */
++PRIVATE uint8 APP_u8LinkCost(uint8 u8Lqi)
++{
++    if (u8Lqi >= 90U) { /* -67 dBm */
++        return 1U;
++    }
++    if (u8Lqi >= 70U) { /* -74 dBm */
++        return 2U;
++    }
++    if (u8Lqi >= 41U) { /* -84 dBm */
++        return 3U;
++    }
++    if (u8Lqi >= 39U) {
++        return 4U;
++    }
++    if (u8Lqi >= 36U) {
++        return 5U;
++    }
++    if (u8Lqi >= 25U) {
++        return 6U;
++    }
++    return 7U;
++}
+diff --git a/src/app_link_cost.h b/src/app_link_cost.h
+new file mode 100644
+index 0000000..5531c8c
+--- /dev/null
++++ b/src/app_link_cost.h
+@@ -0,0 +1,13 @@
++/**
++ * @file  app_link_cost.h
++ * @brief Rates the radio links to other devices
++ */
++
++#ifndef APP_LINK_COST_H
++#define APP_LINK_COST_H
++
++#include <jendefs.h>
++
++PUBLIC void APP_vLinkCostInit(void);
++
++#endif /* APP_LINK_COST_H */
+diff --git a/src/app_router_node.c b/src/app_router_node.c
+index 5066f88..afb6fc8 100644
+--- a/src/app_router_node.c
++++ b/src/app_router_node.c
+@@ -14,6 +14,7 @@
+ #include "app_frame_counter.h"
+ #include "app_green_power.h"
+ #include "app_heartbeat.h"
++#include "app_link_cost.h"
+ #include "app_main.h"
+ #include "app_pdm.h"
+ #include "app_reporting.h"
+@@ -103,6 +104,9 @@ PUBLIC void APP_vInitialiseRouter(void)
+     vAHI_HighPowerModuleEnable(TRUE, TRUE);
+ #endif
+ 
++    /* Rate the radio links. Has to be set before the stack starts. */
++    APP_vLinkCostInit();
++
+     /* Initialise the ZBPro stack. */
+     ZPS_teStatus eZpsStatus = ZPS_eAplAfInit();
+     if (eZpsStatus != ZPS_E_SUCCESS) {
+-- 
+2.43.0
+

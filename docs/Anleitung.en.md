@@ -272,7 +272,7 @@ Do this in the web interface and not with the update in Home Assistant, which la
 1. Open **Zigbee > Flash the Zigbee chip** and press "Chip info". If the answer begins with `JN5169, chip ID`, the chip can be reached.
 2. **Tick "Erase the Zigbee network (EEPROM)".** Data of the old firmware is still in there. The tick belongs only to the very first flashing.
 3. Choose the router firmware in one of these two ways:
-   - **From GitHub:** Press "Check now" under **System > Check for updates**. Then the button "Install version 26.10.0.7", or a newer one, is under **Zigbee > Flash the Zigbee chip**. The gateway loads the file by itself and checks its signature.
+   - **From GitHub:** Press "Check now" under **System > Check for updates**. Then the button "Install version 26.10.0.8", or a newer one, is under **Zigbee > Flash the Zigbee chip**. The gateway loads the file by itself and checks its signature.
    - **As a file:** Download `LumiRouter-DGNWG02LM.bin` from the [latest release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases/latest), "Choose file", then "Flash".
 4. Wait 1 to 3 minutes and do not disconnect the power meanwhile. At the end the page says that the router is running, and "Installed" shows the new version.
 5. Permit joining in Zigbee2MQTT or ZHA, then press "Start pairing" under **Pair the router** in the web interface. When it says "connected to the Zigbee network" and a channel, the router is ready.
@@ -372,6 +372,7 @@ The flash has two places for the firmware, bank A and bank B.
 | "Zigbee transmit power" is unknown | The router firmware is older than 26.10.0.4, [install the newest one](#updating-it-later) |
 | Zigbee2MQTT reports the router as offline, but the web interface says "connected" | [Install the newest router firmware](#updating-it-later), from 26.10.0.6 on you see [whether the coordinator answers](#connection-to-the-coordinator). If it does not, it is mostly the radio link: place the gateway differently, put a router in between or raise the [transmit power](#transmit-power) |
 | Since pairing it again, the router hardly reaches the coordinator or devices nearby | With a router firmware before 26.10.0.7 a counter started again when pairing, and other devices ignored the router for hours or days. [Install the newest one](#updating-it-later), you do not have to pair again afterwards |
+| Other Zigbee routers are harder to reach or go silent since the Zigbee chip is running | With a router firmware before 26.10.0.8 the gateway attracted messages over weak radio links as well. [Install the newest one](#updating-it-later). If it stays like this, place the gateway somewhere else or [turn off the Zigbee chip](#turning-off-the-zigbee-chip) |
 | Zigbee: "the router firmware does not answer" | The gateway restarts the chip by itself up to three times, this takes about two minutes at most. If it stays like this, [install the router firmware](#9-zigbee-chip) |
 | Zigbee chip "off" | [Turn it on](#turning-off-the-zigbee-chip) again under **Zigbee > Zigbee chip** |
 | The router finds no network | Is joining still permitted in Zigbee2MQTT or ZHA? It ends there after a few minutes. The router tries again every 10 seconds |

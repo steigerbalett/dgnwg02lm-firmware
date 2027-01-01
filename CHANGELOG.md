@@ -2,6 +2,11 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.13
+
+- **Der Zigbee-Router drängt sich nicht mehr vor:** Bisher bewertete er jede Funkstrecke ab etwa -81 dBm mit der Bestnote. Andere Router schickten ihre Nachrichten deshalb auch dann über das Gateway, wenn die Verbindung kaum noch hielt und es bessere Wege gab. Ab Router-Firmware 26.10.0.8 gibt es die Bestnote erst ab etwa -67 dBm. Verbindungen, die vorher nutzbar waren, bleiben nutzbar, und neu anlernen musst du nichts
+- **Dafür auch den Zigbee-Chip aktualisieren:** Die neue Router-Firmware kommt nicht mit dem Update des Gateways, du installierst sie danach unter **Zigbee > Zigbee-Chip flashen**
+
 ## 0.9.12
 
 - **Zigbee-Chip nach dem Einschalten:** Es kam vor, dass der Zigbee-Chip nach dem Einschalten stumm blieb und erst nach einem Klick auf "Nur neu starten" wieder im Netz war. Das Gateway startet ihn jetzt selbst neu, wenn er 15 Sekunden lang nicht antwortet. Es versucht das dreimal. Sein Netz behält der Chip dabei

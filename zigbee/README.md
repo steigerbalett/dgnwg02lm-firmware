@@ -2,7 +2,7 @@
 
 **Deutsch** | [English](README.en.md)
 
-Der Zigbee-Chip bekommt den [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) von Igor Listopad (Apache-2.0). Die neun Patches ergänzen das Xiaomi Gateway 2 (DGNWG02LM), serielle Befehle, die Abfragen, ob der Router in einem Netz ist, mit welcher Leistung er sendet und welche Version er hat, die einstellbare Sendeleistung, die regelmäßige Meldung an den Koordinator und den Rahmenzähler, der beim Koppeln weiterläuft. Sie gehören zum Stand `b2d4e98`.
+Der Zigbee-Chip bekommt den [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) von Igor Listopad (Apache-2.0). Die zehn Patches ergänzen das Xiaomi Gateway 2 (DGNWG02LM), serielle Befehle, die Abfragen, ob der Router in einem Netz ist, mit welcher Leistung er sendet und welche Version er hat, die einstellbare Sendeleistung, die regelmäßige Meldung an den Koordinator, den Rahmenzähler, der beim Koppeln weiterläuft, und eine strengere Bewertung schwacher Funkstrecken. Sie gehören zum Stand `b2d4e98`.
 
 Fertig liegt sie als `LumiRouter-DGNWG02LM.bin` in jedem [Release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases). Wie sie auf den Chip kommt, steht in der [Anleitung](../docs/Anleitung.md#9-zigbee-chip).
 
@@ -30,7 +30,7 @@ make BOARD=DGNWG02LM
 
 ## Fassung
 
-Das ergibt Version 26.10.0.7. Am Gerät laufen die ersten sieben Patches. Drei Dinge sind dort noch nicht bestätigt: eine andere Sendeleistung als +10 dBm, die Meldung an den Koordinator, die der Router erst mit dem achten Patch wirklich sendet, und der Rahmenzähler aus dem neunten. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
+Das ergibt Version 26.10.0.8. Am Gerät laufen die ersten sieben Patches. Vier Dinge sind dort noch nicht bestätigt: eine andere Sendeleistung als +10 dBm, die Meldung an den Koordinator, die der Router erst mit dem achten Patch wirklich sendet, der Rahmenzähler aus dem neunten und die Bewertung der Funkstrecken aus dem zehnten. Kommt eine neue Version dazu, gehört ihre Nummer auch nach `JN_NEWEST` in `app/src/dgw.h` und ihre Prüfsumme nach `SHA256SUMS`.
 
 ## Sendeleistung
 
@@ -53,6 +53,12 @@ Jeder gesicherte Zigbee-Rahmen trägt einen Zähler. Andere Geräte merken sich 
 Der neunte Patch führt dafür einen eigenen Eintrag im EEPROM, der dem Zähler immer voraus ist. Er übersteht das Koppeln über den seriellen Befehl `0x0012` und das Entfernen in Zigbee2MQTT oder ZHA. Fehlt er, also nach dem Update von einer älteren Version oder nach dem Löschen des EEPROM von außen, überspringt der Router einmal 1048576 Werte. Der Zähler hat 32 Bit, das reicht über 4000 Mal.
 
 Der serielle Befehl `0x000C` liest den Zähler, die Antwort ist zum Beispiel `Counter: 0001062345`. Die Firmware des Gateways zeigt ihn in der Diagnose unter `[Zigbee-Chip]` als "Rahmenzaehler". Er darf nie kleiner werden, auch nicht durch das Koppeln.
+
+## Bewertung der Funkstrecken
+
+Zigbee-Router zählen auf jedem möglichen Weg die Kosten der Funkstrecken zusammen, 1 für die beste und 7 für die schlechteste, und nehmen den günstigsten Weg. Dafür teilen sie ihren Nachbarn mit, wie gut sie sie empfangen. Das SDK von NXP vergibt die 1 für alles ab einem LQI von 51, beim JN5169 sind das etwa -81 dBm. Ein Router am Rand der Reichweite sah damit aus wie einer im selben Zimmer, und andere schickten ihre Nachrichten über ihn, obwohl es bessere Wege gab.
+
+Der zehnte Patch gibt die 1 erst ab etwa -67 dBm, die 2 ab -74 dBm und die 3 ab -84 dBm. Darunter gelten die Werte des SDK weiter. Dessen Grenzen für das Anlernen (3), für Wege (4) und für den Empfangsfilter (5) verschieben sich dadurch nicht, der Router verliert also keine Verbindung, die er vorher nutzen konnte.
 
 ## Weitergeben
 

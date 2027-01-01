@@ -367,7 +367,7 @@ class Zigbee:
         self.w, self.line, self.pins = world, None, [1, 1]
         self.flash, self.net, self.written = bytearray(b"\xff" * 0x80000), b"joined 15", False
         self.power = 10
-        self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.7"
+        self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.8"
         self.ack = b"00"        # so oft hat der Koordinator zuletzt nicht geantwortet
         self.count = 1062345    # Rahmenzaehler, bleibt beim Koppeln
         self.hang = self.hangs = 0      # haengt, und so oft beim naechsten Start
@@ -382,7 +382,7 @@ class Zigbee:
                 self.hangs -= self.hang
             if not self.boot and self.written:      # ein leerer Chip antwortet nicht
                 m = re.search(rb"Version: ([0-9.]+)", self.flash)
-                self.version = m[1] if m else b"" if self.flash[0] == 255 else b"26.10.0.7"
+                self.version = m[1] if m else b"" if self.flash[0] == 255 else b"26.10.0.8"
             self.power = 10
             self.up = self.w.now() + 0.5
         self.pins[no] = level

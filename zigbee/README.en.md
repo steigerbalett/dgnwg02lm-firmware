@@ -2,7 +2,7 @@
 
 [Deutsch](README.md) | **English**
 
-The Zigbee chip gets the [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) by Igor Listopad (Apache-2.0). The nine patches add the Xiaomi Gateway 2 (DGNWG02LM), serial commands, the queries whether the router is in a network, with which power it transmits and which version it has, the adjustable transmit power, the regular report to the coordinator and the frame counter that goes on when pairing. They belong to commit `b2d4e98`.
+The Zigbee chip gets the [Lumi Router](https://github.com/igorlistopad/Lumi-Router-JN5169) by Igor Listopad (Apache-2.0). The ten patches add the Xiaomi Gateway 2 (DGNWG02LM), serial commands, the queries whether the router is in a network, with which power it transmits and which version it has, the adjustable transmit power, the regular report to the coordinator, the frame counter that goes on when pairing and a stricter rating of weak radio links. They belong to commit `b2d4e98`.
 
 It is ready-made as `LumiRouter-DGNWG02LM.bin` in every [release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases). The [guide](../docs/Anleitung.en.md#9-zigbee-chip) explains how to get it onto the chip.
 
@@ -30,7 +30,7 @@ make BOARD=DGNWG02LM
 
 ## Version
 
-This gives version 26.10.0.7. The first seven patches run on the device. Three things have not been confirmed there yet: a transmit power other than +10 dBm, the report to the coordinator, which the router only really sends with the eighth patch, and the frame counter of the ninth. When a new version is added, its number also belongs into `JN_NEWEST` in `app/src/dgw.h` and its checksum into `SHA256SUMS`.
+This gives version 26.10.0.8. The first seven patches run on the device. Four things have not been confirmed there yet: a transmit power other than +10 dBm, the report to the coordinator, which the router only really sends with the eighth patch, the frame counter of the ninth and the rating of the radio links of the tenth. When a new version is added, its number also belongs into `JN_NEWEST` in `app/src/dgw.h` and its checksum into `SHA256SUMS`.
 
 ## Transmit power
 
@@ -53,6 +53,12 @@ Every secured Zigbee frame carries a counter. Other devices remember the highest
 For this the ninth patch keeps a record of its own in the EEPROM that is always ahead of the counter. It survives pairing with the serial command `0x0012` and removal in Zigbee2MQTT or ZHA. If it is missing, which means after the update from an older version or after the EEPROM was erased from outside, the router skips 1048576 values once. The counter has 32 bits, this is enough for more than 4000 times.
 
 The serial command `0x000C` reads the counter, the answer is for example `Counter: 0001062345`. The firmware of the gateway shows it in the diagnosis under `[Zigbee-Chip]` as "Rahmenzaehler" (frame counter). It must never become smaller, not even by pairing.
+
+## Rating of the radio links
+
+Zigbee routers add up the costs of the radio links on every possible way, 1 for the best and 7 for the worst, and take the cheapest way. For this they tell their neighbours how well they receive them. The SDK of NXP gives the 1 to everything from an LQI of 51, on the JN5169 this is about -81 dBm. A router at the edge of its range therefore looked like one in the same room, and others sent their messages through it although there were better ways.
+
+The tenth patch gives the 1 only from about -67 dBm, the 2 from -74 dBm and the 3 from -84 dBm. Below that the values of the SDK still apply. Its limits for joining (3), for routes (4) and for the receive filter (5) do not move, so the router loses no link that it could use before.
 
 ## Passing it on
 

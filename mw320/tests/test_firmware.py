@@ -451,9 +451,9 @@ async def part_zigbee():
     ha, by, st, _ = await session(d, key, "")
     seen, z = [], by["zigbee_firmware"]
     ha.subscribe_states(lambda s: seen.append(s.state) if s.key == z and seen[-1:] != [s.state] else None)
-    expect(await wait(d, lambda: seen[-1:] == ["26.10.0.7 (up to date)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
+    expect(await wait(d, lambda: seen[-1:] == ["26.10.0.8 (up to date)"], 30), f"Zigbee-Firmware in Home Assistant, ohne dass jemand die Weboberflaeche oeffnet: {seen}")
     c, b = await web("/jn5169/net")
-    expect(c == 200 and json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.7 (aktuell)", "dbm": 10, "can": 1, "quiet": 0}, "Zustand des Zigbee-Netzes, Version: " + b.decode())
+    expect(c == 200 and json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.8 (aktuell)", "dbm": 10, "can": 1, "quiet": 0}, "Zustand des Zigbee-Netzes, Version: " + b.decode())
     p = by["zigbee_sendeleistung"]
     expect(await wait(d, lambda: st[p].state == 10 and not st[p].missing_state, 10), "Sendeleistung in Home Assistant: +10 dBm")
     ha.number_command(p, -5)
@@ -487,10 +487,10 @@ async def part_zigbee():
     f = await d.flash("zigbee-flash")
     expect(bytes(f[:len(body)]) == body and set(f[len(body):]) == {255}, "Inhalt im Zigbee-Chip stimmt")
     expect(not d.find("zigbee", "gestoert"), "keine gestoerte Anfrage")
-    expect(await wait(d, lambda: seen[-2:] == ["not recognised", "26.10.0.7 (up to date)"], 30), f"der Sensor folgt dem Flashen: {seen}")
+    expect(await wait(d, lambda: seen[-2:] == ["not recognised", "26.10.0.8 (up to date)"], 30), f"der Sensor folgt dem Flashen: {seen}")
     await ha.disconnect(force=True)
     c, b = await web("/jn5169/net")
-    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.7 (aktuell)", "dbm": -5, "can": 1, "quiet": 0}, "Router laeuft wieder, mit der eingestellten Sendeleistung")
+    expect(json.loads(b) == {"net": "joined", "ch": 15, "ver": "26.10.0.8 (aktuell)", "dbm": -5, "can": 1, "quiet": 0}, "Router laeuft wieder, mit der eingestellten Sendeleistung")
     # ganz ausschalten: der Chip bleibt im Reset, auch ueber einen Neustart des Gateways
     async def pins():
         return await d.flash("zigbee-pins")
@@ -508,7 +508,7 @@ async def part_zigbee():
     k = by["zigbee_chip"]
     expect(await wait(d, lambda: k in st and st[k].state is False and z in st and st[z].state == "off", 10), "  Home Assistant sieht es")
     ha.switch_command(k, True)
-    ok = await wait(d, lambda: st[k].state is True and st[z].state == "26.10.0.7 (up to date)" and st[net].state is True, 40)
+    ok = await wait(d, lambda: st[k].state is True and st[z].state == "26.10.0.8 (up to date)" and st[net].state is True, 40)
     expect(ok and await pins() == (1, 1) and [e[2] for e in d.lines[n:] if e[1] == "zigbee"] == ["Neustart", "Sendeleistung -5"], "  aus Home Assistant wieder ein: verbunden, mit der eingestellten Sendeleistung")
     # neu anlernen: der Router vergisst sein Netz selbst, sein Zaehler geht weiter, der Programmiermodus wird nicht gebraucht
     count = lambda b: int(re.search(rb"Rahmenzaehler (\d+)", b)[1])
@@ -522,7 +522,7 @@ async def part_zigbee():
     await sleep(1)
     c, b = await web("/jn5169/net")
     now = count((await web("/diag"))[1])
-    expect(json.loads(b) == {"net": "joined", "ch": 20, "ver": "26.10.0.7 (aktuell)", "dbm": -5, "can": 1, "quiet": 0} and now >= was > 0, f"  neues Netz, Zaehler {was} -> {now}: " + b.decode())
+    expect(json.loads(b) == {"net": "joined", "ch": 20, "ver": "26.10.0.8 (aktuell)", "dbm": -5, "can": 1, "quiet": 0} and now >= was > 0, f"  neues Netz, Zaehler {was} -> {now}: " + b.decode())
     await ha.disconnect(force=True)
     # bleibt beim Einschalten stumm: das Gateway startet ihn selbst neu
     d.cmd.put(("zigbee-stumm", 2))
@@ -558,7 +558,7 @@ async def part_zigbee_ha():
     PSK = [await set_key()]
     ha, by, st, _ = await session(d, PSK[0], "")
     z, k = by["zigbee_firmware"], by["zigbee_update"]
-    expect(await wait(d, lambda: k in st and st[k].latest_version == "26.10.0.9" and st[k].current_version == "26.10.0.7", 40), f"Home Assistant zeigt das Update: {st[k].current_version} -> {st[k].latest_version}")
+    expect(await wait(d, lambda: k in st and st[k].latest_version == "26.10.0.9" and st[k].current_version == "26.10.0.8", 40), f"Home Assistant zeigt das Update: {st[k].current_version} -> {st[k].latest_version}")
     expect(await wait(d, lambda: st[by["zigbee_netz"]].state is True and st[by["zigbee_kanal"]].state == 15, 10), "Sensoren: verbunden, Kanal 15")
     gh.cut = 15000
     seen, t = [], clock()
