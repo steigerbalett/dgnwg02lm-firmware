@@ -272,7 +272,7 @@ Do this in the web interface and not with the update in Home Assistant, which la
 1. Open **Zigbee > Flash the Zigbee chip** and press "Chip info". If the answer begins with `JN5169, chip ID`, the chip can be reached.
 2. **Tick "Erase the Zigbee network (EEPROM)".** Data of the old firmware is still in there. The tick belongs only to the very first flashing.
 3. Choose the router firmware in one of these two ways:
-   - **From GitHub:** Press "Check now" under **System > Check for updates**. Then the button "Install version 26.10.0.8", or a newer one, is under **Zigbee > Flash the Zigbee chip**. The gateway loads the file by itself and checks its signature.
+   - **From GitHub:** Press "Check now" under **System > Check for updates**. Then the button "Install version 26.10.0.9", or a newer one, is under **Zigbee > Flash the Zigbee chip**. The gateway loads the file by itself and checks its signature.
    - **As a file:** Download `LumiRouter-DGNWG02LM.bin` from the [latest release](https://github.com/steigerbalett/dgnwg02lm-firmware/releases/latest), "Choose file", then "Flash".
 4. Wait 1 to 3 minutes and do not disconnect the power meanwhile. At the end the page says that the router is running, and "Installed" shows the new version.
 5. Permit joining in Zigbee2MQTT or ZHA, then press "Start pairing" under **Pair the router** in the web interface. When it says "connected to the Zigbee network" and a channel, the router is ready.

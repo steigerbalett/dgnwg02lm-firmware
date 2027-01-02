@@ -367,7 +367,7 @@ class Zigbee:
         self.w, self.line, self.pins = world, None, [1, 1]
         self.flash, self.net, self.written = bytearray(b"\xff" * 0x80000), b"joined 15", False
         self.power = 10
-        self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.8"
+        self.boot, self.buf, self.up, self.version = False, b"", 0.0, b"26.10.0.9"
         self.ack = b"00"        # so oft hat der Koordinator zuletzt nicht geantwortet
         self.count = 1062345    # Rahmenzaehler, bleibt beim Koppeln
         self.hang = self.hangs = 0      # haengt, und so oft beim naechsten Start
@@ -382,7 +382,7 @@ class Zigbee:
                 self.hangs -= self.hang
             if not self.boot and self.written:      # ein leerer Chip antwortet nicht
                 m = re.search(rb"Version: ([0-9.]+)", self.flash)
-                self.version = m[1] if m else b"" if self.flash[0] == 255 else b"26.10.0.8"
+                self.version = m[1] if m else b"" if self.flash[0] == 255 else b"26.10.0.9"
             self.power = 10
             self.up = self.w.now() + 0.5
         self.pins[no] = level
@@ -409,7 +409,7 @@ class Zigbee:
                 if f[1] == 0x12:
                     self.w.log("zigbee", "Netz geloescht")
                     self.net, self.power, self.count, self.up = b"searching", 10, self.count + 8192, self.w.now() + 0.5
-                self.line.answer(b"Erase PDM......." if f[1] == 0x12 else b"Counter: %010d" % self.count if f[1] == 12 else b"Network: " + self.net + b", " + dbm() + b", ack " + self.ack if f[1] == 9 else b"Version: " + self.version if f[1] == 10 else b"Unknown command.", 0.003)
+                self.line.answer(b"Erase PDM......." if f[1] == 0x12 else b"Counter: %010d" % self.count if f[1] == 12 else b"Queue: max 02, over 00000, lost 00000" if f[1] == 13 else b"Network: " + self.net + b", " + dbm() + b", ack " + self.ack if f[1] == 9 else b"Version: " + self.version if f[1] == 10 else b"Unknown command.", 0.003)
 
     def frame(self, kind, d, f):
         x = 0

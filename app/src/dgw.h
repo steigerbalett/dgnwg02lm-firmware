@@ -357,7 +357,7 @@ void jn_power_set(int dbm);	/* stores it and tells the chip soon */
 int jn_empty(void);
 unsigned jn_changes(void);
 void jn_poll(void);
-#define JN_NEWEST "26.10.0.8"	/* the newest one, see zigbee/ */
+#define JN_NEWEST "26.10.0.9"	/* the newest one, see zigbee/ */
 #define ZB_FILE "LumiRouter-DGNWG02LM.bin"	/* its name in the releases */
 extern volatile int jn_busy;
 

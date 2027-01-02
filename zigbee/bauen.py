@@ -14,7 +14,7 @@ import holen     # noqa: E402
 
 NAME = "LumiRouter-DGNWG02LM.bin"
 OUT = os.path.join(HERE, "../mw320/out/zigbee", NAME)
-DATE = "20270101"       # steht in der Firmware, mit dem Datum von heute waere jeden Tag eine andere Datei richtig
+DATE = "20270102"       # steht in der Firmware, mit dem Datum von heute waere jeden Tag eine andere Datei richtig
 
 
 def read(path):

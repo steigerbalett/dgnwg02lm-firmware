@@ -1,0 +1,335 @@
+From 0de1e9a047af24a97c0a9c915e7e87d7f5ed991e Mon Sep 17 00:00:00 2001
+From: steigerbalett <steigerbalett@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 15:40:00 +0100
+Subject: [PATCH] Free the message buffer when the event queue is full
+
+The callback of the SDK only prints a trace message when the BDB queue is
+full. The buffer (APDU) of a received message was then lost until the next
+restart. A callback of our own now frees it and drops only the event.
+
+The serial command 0x000D tells how the queue was used since the start, so
+that its size can be judged by measured values.
+
+Also correct two comments: the link cost of LQI 46 to 50 is 3, not the 2 of
+the stack, and a leave request never lost the frame counter, only erasing all
+records does. Version 26.10.0.9.
+---
+ README.md                 |   6 +++
+ makefile                  |   3 +-
+ src/app.zpscfg            |   2 +-
+ src/app_frame_counter.c   |   9 ++--
+ src/app_link_cost.c       |   7 +--
+ src/app_main.c            |   6 +--
+ src/app_router_node.c     |   8 +--
+ src/app_serial_commands.c |   6 +++
+ src/app_stack_events.c    | 109 ++++++++++++++++++++++++++++++++++++++
+ src/app_stack_events.h    |  18 +++++++
+ 10 files changed, 155 insertions(+), 19 deletions(-)
+ create mode 100644 src/app_stack_events.c
+ create mode 100644 src/app_stack_events.h
+
+diff --git a/README.md b/README.md
+index 98bf70b..4789f80 100644
+--- a/README.md
++++ b/README.md
+@@ -75,6 +75,12 @@ Every Zigbee frame carries a counter, and other devices drop frames of a router
+ 
+ On the serial line the command `0x000C` tells the counter, for example `Counter: 0001062345`.
+ 
++## Event queue
++
++The stack hands received messages and other events to the application through a queue. When it is full, the callback of the SDK drops the event but does not free the buffer of the message, and after ten lost buffers the router does not answer any more, although it still routes for others. This firmware has a callback of its own that frees the buffer, and a queue of 24 places instead of 3.
++
++On the serial line the command `0x000D` tells how the queue was used since the last start, for example `Queue: max 02, over 00000, lost 00000`: the highest number of events in it, how many events would not have found a place in a queue of 3, and how many have been dropped.
++
+ ## Link cost
+ 
+ Zigbee routers add up link costs, 1 for the best link up to 7 for the worst, to find the best way, and they tell their neighbours how well they receive them. The NXP stack gives the best rating to everything from about -81 dBm up, so a router at the edge of its range looks like a perfect relay. This firmware gives cost 1 only from about -67 dBm, 2 from -74 dBm and 3 from -84 dBm. Weaker links keep the rating of the stack, so no link is lost.
+diff --git a/makefile b/makefile
+index f09a819..7299f07 100644
+--- a/makefile
++++ b/makefile
+@@ -16,7 +16,7 @@ SERIAL_COMMANDS ?= 1
+ CFLAGS += -DSERIAL_COMMANDS=$(SERIAL_COMMANDS)
+ 
+ # Application version
+-VERSION_STRING ?= 26.10.0.8
++VERSION_STRING ?= 26.10.0.9
+ CFLAGS         += -DVERSION_STRING=\"$(VERSION_STRING)\"
+ 
+ # Application build date
+@@ -128,6 +128,7 @@ APPSRC += app_device_temperature.c
+ APPSRC += app_frame_counter.c
+ APPSRC += app_heartbeat.c
+ APPSRC += app_link_cost.c
++APPSRC += app_stack_events.c
+ APPSRC += app_uart.c
+ APP_ZPSCFG = app.zpscfg
+ 
+diff --git a/src/app.zpscfg b/src/app.zpscfg
+index 504b7dd..ed749f5 100644
+--- a/src/app.zpscfg
++++ b/src/app.zpscfg
+@@ -96,7 +96,7 @@
+     <Profiles Name="GP" Id="0xA1E0">
+         <Clusters Name="GreenPower" Id="0x0021"/>
+     </Profiles>
+-    <ChildNodes xsi:type="zpscfg:Router" Name="LumiRouter" DiscoveryNeighbourTableSize="16" ActiveNeighbourTableSize="26" RouteDiscoveryTableSize="4" RoutingTableSize="70" BroadcastTransactionTableSize="25" RouteRecordTableSize="1" AddressMapTableSize="10" SecurityMaterialSets="2" MaxNumSimultaneousApsdeReq="5" MaxNumSimultaneousApsdeAckReq="3" MACMutexName="mutexMAC" ZPSMutexName="" FragmentationMaxNumSimulRx="0" FragmentationMaxNumSimulTx="0" DefaultEventMessageName="APP_vZpsEventHandler" MACDcfmIndMessage="zps_msgDcfmInd" MACTimeEventMessage="zps_msgTimeEvents" apsNonMemberRadius="2" apsDesignatedCoordinator="false" apsUseInsecureJoin="false" apsMaxWindowSize="8" apsInterframeDelay="10" APSDuplicateTableSize="8" apsSecurityTimeoutPeriod="6000" apsUseExtPANId="0x0000000000000000" SecurityEnabled="true" MACMlmeDcfmIndMessage="zps_msgMlmeDcfmInd" MACMcpsDcfmIndMessage="zps_msgMcpsDcfmInd" APSPersistenceTime="100" NumAPSMESimulCommands="4" StackProfile="2" InterPAN="false" GreenPowerSupport="true" NwkFcSaveCountBitShift="10" ApsFcSaveCountBitShift="10" MacTableSize="36" DefaultCallbackName="APP_vGenCallback" PermitJoiningTime="0" ChildTableSize="13" ScanDuration="3" NetworkSelection="User Selected">
++    <ChildNodes xsi:type="zpscfg:Router" Name="LumiRouter" DiscoveryNeighbourTableSize="16" ActiveNeighbourTableSize="26" RouteDiscoveryTableSize="4" RoutingTableSize="70" BroadcastTransactionTableSize="25" RouteRecordTableSize="1" AddressMapTableSize="10" SecurityMaterialSets="2" MaxNumSimultaneousApsdeReq="5" MaxNumSimultaneousApsdeAckReq="3" MACMutexName="mutexMAC" ZPSMutexName="" FragmentationMaxNumSimulRx="0" FragmentationMaxNumSimulTx="0" DefaultEventMessageName="APP_vZpsEventHandler" MACDcfmIndMessage="zps_msgDcfmInd" MACTimeEventMessage="zps_msgTimeEvents" apsNonMemberRadius="2" apsDesignatedCoordinator="false" apsUseInsecureJoin="false" apsMaxWindowSize="8" apsInterframeDelay="10" APSDuplicateTableSize="8" apsSecurityTimeoutPeriod="6000" apsUseExtPANId="0x0000000000000000" SecurityEnabled="true" MACMlmeDcfmIndMessage="zps_msgMlmeDcfmInd" MACMcpsDcfmIndMessage="zps_msgMcpsDcfmInd" APSPersistenceTime="100" NumAPSMESimulCommands="4" StackProfile="2" InterPAN="false" GreenPowerSupport="true" NwkFcSaveCountBitShift="10" ApsFcSaveCountBitShift="10" MacTableSize="36" DefaultCallbackName="APP_vStackEventCallback" PermitJoiningTime="0" ChildTableSize="13" ScanDuration="3" NetworkSelection="User Selected">
+         <Endpoints Id="0" Enabled="true" ApplicationDeviceId="0" ApplicationDeviceVersion="0" Profile="ZDP" Message="" Name="ZDO">
+             <InputClusters Cluster="NWK_addr_req" RxAPDU="LumiRouter->apduZDP" Discoverable="false"/>
+             <InputClusters Cluster="IEEE_addr_req" RxAPDU="LumiRouter->apduZDP" Discoverable="false"/>
+diff --git a/src/app_frame_counter.c b/src/app_frame_counter.c
+index 10fec9c..489648a 100644
+--- a/src/app_frame_counter.c
++++ b/src/app_frame_counter.c
+@@ -9,10 +9,11 @@
+  * until it has counted up to it, which takes hours or days. Zigbee 3.0 asks for
+  * the same (Base Device Behaviour, reset to factory defaults).
+  *
+- * The stack stores its counter together with the network and loses it with it.
+- * So this file keeps a record of its own that survives both ways to forget the
+- * network, the leave request and the serial command. It is always ahead of the
+- * counter: a start goes on from the stored value and never repeats one.
++ * A leave request goes through ZPS_vDefaultStack(), which keeps the counter. The
++ * serial command that erases all records does not, and it is the documented way to
++ * pair this router again. So this file keeps a record of its own that survives the
++ * command. It is always ahead of the counter: a start goes on from the stored value
++ * and never repeats one.
+  */
+ 
+ #include <jendefs.h>
+diff --git a/src/app_link_cost.c b/src/app_link_cost.c
+index e010eb6..a199366 100644
+--- a/src/app_link_cost.c
++++ b/src/app_link_cost.c
+@@ -8,9 +8,10 @@
+  * send their messages through this router although better ways exist. Each of these
+  * messages can get lost on its next hop.
+  *
+- * So only strong links cost 1 here. From LQI 50 down the values are those of the
+- * stack: its limits for joining (3), for routes (4) and for the packet filter (5)
+- * stay where they are, and no link that could be used before is lost.
++ * So only strong links cost 1 here. LQI 46 to 50 costs 3 instead of 2, from LQI 45
++ * down the values are those of the stack. Its limits for joining (3), for routes (4)
++ * and for the packet filter (5) therefore stay where they are, and no link that could
++ * be used before is lost.
+  */
+ 
+ #include <jendefs.h>
+diff --git a/src/app_main.c b/src/app_main.c
+index e67db2f..9d90bb8 100644
+--- a/src/app_main.c
++++ b/src/app_main.c
+@@ -26,10 +26,8 @@
+ #include "zps_apl_af.h"
+ 
+ #define APP_ZTIMER_STORAGE   5
+-/* The BDB drops an event when this queue is full. With an incoming message the
+- * buffer (APDU) it came in is then lost for good, after ten of them the router
+- * does not answer any more although it still routes for others. More than all
+- * 19 APDUs of app.zpscfg fit in here. */
++/* More than all 19 APDUs of app.zpscfg fit in here, so a received message always
++ * finds a place. The serial command 0x000D tells how much of it is needed. */
+ #define BDB_QUEUE_SIZE       24
+ #define TIMER_QUEUE_SIZE     8
+ #define MLME_QUEUE_SIZE      10
+diff --git a/src/app_router_node.c b/src/app_router_node.c
+index afb6fc8..1a5ece5 100644
+--- a/src/app_router_node.c
++++ b/src/app_router_node.c
+@@ -19,6 +19,7 @@
+ #include "app_pdm.h"
+ #include "app_reporting.h"
+ #include "app_router_node.h"
++#include "app_stack_events.h"
+ #include "app_zcl_task.h"
+ 
+ /* SDK JN-SW-4170 */
+@@ -445,12 +446,7 @@ PRIVATE void APP_vHandleAfEvents(BDB_tsZpsAfEvent *psZpsAfEvent)
+     }
+ 
+     /* Free the data indication APDU. */
+-    if (psAfEvent->eType == ZPS_EVENT_APS_DATA_INDICATION) {
+-        PDUM_eAPduFreeAPduInstance(psAfEvent->uEvent.sApsDataIndEvent.hAPduInst);
+-    }
+-    else if (psAfEvent->eType == ZPS_EVENT_APS_ZGP_DATA_INDICATION) {
+-        PDUM_eAPduFreeAPduInstance(psAfEvent->uEvent.sApsZgpDataIndEvent.hAPduInst);
+-    }
++    APP_vFreeStackEventBuffer(psAfEvent);
+ }
+ 
+ /**
+diff --git a/src/app_serial_commands.c b/src/app_serial_commands.c
+index be21d0d..587d07e 100644
+--- a/src/app_serial_commands.c
++++ b/src/app_serial_commands.c
+@@ -11,6 +11,7 @@
+ #include "app_pdm.h"
+ #include "app_router_node.h"
+ #include "app_serial_commands.h"
++#include "app_stack_events.h"
+ #include "app_uart.h"
+ 
+ /* SDK JN-SW-4170 */
+@@ -38,6 +39,7 @@ enum {
+     E_SC_MSG_GET_VERSION = 0x000A,
+     E_SC_MSG_TX_POWER = 0x000B,
+     E_SC_MSG_GET_FRAME_COUNTER = 0x000C,
++    E_SC_MSG_GET_EVENT_QUEUE = 0x000D,
+     E_SC_MSG_RESET = 0x0011,
+     E_SC_MSG_ERASE_PERSISTENT_DATA = 0x0012
+ };
+@@ -173,6 +175,10 @@ PRIVATE void APP_vProcessCommand(uint8 u8Command, const uint8 *pu8Data)
+         APP_vSendSerialMessage(APP_pcGetFrameCounter());
+         break;
+ 
++    case E_SC_MSG_GET_EVENT_QUEUE:
++        APP_vSendSerialMessage(APP_pcGetStackEventQueue());
++        break;
++
+     case E_SC_MSG_RESET:
+         APP_vSendSerialMessage("Reset...........");
+         vAHI_SwReset();
+diff --git a/src/app_stack_events.c b/src/app_stack_events.c
+new file mode 100644
+index 0000000..28342e8
+--- /dev/null
++++ b/src/app_stack_events.c
+@@ -0,0 +1,109 @@
++/**
++ * @file  app_stack_events.c
++ * @brief Hands the events of the stack over to the BDB without losing buffers
++ * @details A received message sits in a buffer (APDU) which the application frees
++ * after it has processed the event. The callback of the SDK, APP_vGenCallback(),
++ * puts a copy of the event into the BDB queue. When the queue is full, it only
++ * prints a trace message: nobody gets to see the event and its buffer is lost until
++ * the next restart. So the callback in this file, which app.zpscfg registers, looks
++ * for a free place first and frees the buffer if there is none.
++ *
++ * It also counts, so that the size of the queue can be judged by measured values.
++ */
++
++#include <jendefs.h>
++
++/* Application */
++#include "app_main.h"
++#include "app_stack_events.h"
++
++/* SDK JN-SW-4170 */
++#include "ZQueue.h"
++#include "dbg.h"
++#include "pdum_apl.h"
++#include "zps_apl_af.h"
++
++#ifndef TRACE_STACK_EVENTS
++#define TRACE_STACK_EVENTS FALSE
++#endif
++
++/* The size of the queue up to version 26.10.0.4 */
++#define FORMER_QUEUE_SIZE 3U
++
++/* Callback of the SDK (bdb_state_machine.c), not declared in its headers. */
++extern PUBLIC void APP_vGenCallback(uint8 u8Endpoint, ZPS_tsAfEvent *psStackEvent);
++
++PRIVATE void APP_vFormatNumber(char *pcText, uint8 u8Digits, uint32 u32Value);
++
++PRIVATE uint8 u8MaxLevel;  /* most events in the queue at a time */
++PRIVATE uint32 u32Overrun; /* events that needed a 4th place or a later one */
++PRIVATE uint32 u32Lost;    /* events dropped because of a full queue */
++
++/**
++ * @brief Called by the stack for every event.
++ */
++PUBLIC void APP_vStackEventCallback(uint8 u8Endpoint, ZPS_tsAfEvent *psStackEvent)
++{
++    uint32 u32Level = ZQ_u32QueueGetQueueMessageWaiting(&APP_msgBdbEvents);
++
++    if (u32Level >= FORMER_QUEUE_SIZE) {
++        u32Overrun++;
++    }
++
++    if (u32Level >= ZQ_u32QueueGetQueueSize(&APP_msgBdbEvents)) {
++        DBG_vPrintf(TRACE_STACK_EVENTS, "Stack event: Queue full, type=%d dropped\n", psStackEvent->eType);
++        u32Lost++;
++        APP_vFreeStackEventBuffer(psStackEvent);
++        return;
++    }
++
++    if (u32Level >= u8MaxLevel) {
++        u8MaxLevel = (uint8)(u32Level + 1U);
++    }
++
++    APP_vGenCallback(u8Endpoint, psStackEvent);
++}
++
++/**
++ * @brief Frees the buffer of a received message. Other events have none.
++ */
++PUBLIC void APP_vFreeStackEventBuffer(ZPS_tsAfEvent *psStackEvent)
++{
++    if (psStackEvent->eType == ZPS_EVENT_APS_DATA_INDICATION) {
++        PDUM_eAPduFreeAPduInstance(psStackEvent->uEvent.sApsDataIndEvent.hAPduInst);
++    }
++    else if (psStackEvent->eType == ZPS_EVENT_APS_ZGP_DATA_INDICATION) {
++        PDUM_eAPduFreeAPduInstance(psStackEvent->uEvent.sApsZgpDataIndEvent.hAPduInst);
++    }
++}
++
++/**
++ * @brief Describes the use of the queue since the start for the serial command.
++ * @details "max" is the highest number of events in the queue, "over" how many events
++ * would not have found a place in the former queue of 3, "lost" how many found none.
++ */
++PUBLIC const char *APP_pcGetStackEventQueue(void)
++{
++    static char acQueue[] = "Queue: max 00, over 00000, lost 00000";
++
++    APP_vFormatNumber(&acQueue[11], 2U, u8MaxLevel);
++    APP_vFormatNumber(&acQueue[20], 5U, u32Overrun);
++    APP_vFormatNumber(&acQueue[32], 5U, u32Lost);
++    return acQueue;
++}
++
++/**
++ * @brief Writes a number with leading zeros, or all nines if it is too big.
++ */
++PRIVATE void APP_vFormatNumber(char *pcText, uint8 u8Digits, uint32 u32Value)
++{
++    uint8 i;
++
++    for (i = u8Digits; i > 0U; i--) {
++        pcText[i - 1U] = (char)('0' + (u32Value % 10U));
++        u32Value /= 10U;
++    }
++    for (i = 0U; (u32Value != 0U) && (i < u8Digits); i++) {
++        pcText[i] = '9';
++    }
++}
+diff --git a/src/app_stack_events.h b/src/app_stack_events.h
+new file mode 100644
+index 0000000..5f95085
+--- /dev/null
++++ b/src/app_stack_events.h
+@@ -0,0 +1,18 @@
++/**
++ * @file  app_stack_events.h
++ * @brief Hands the events of the stack over to the BDB without losing buffers
++ */
++
++#ifndef APP_STACK_EVENTS_H
++#define APP_STACK_EVENTS_H
++
++#include <jendefs.h>
++
++/* SDK JN-SW-4170 */
++#include "zps_apl_af.h"
++
++PUBLIC void APP_vStackEventCallback(uint8 u8Endpoint, ZPS_tsAfEvent *psStackEvent);
++PUBLIC void APP_vFreeStackEventBuffer(ZPS_tsAfEvent *psStackEvent);
++PUBLIC const char *APP_pcGetStackEventQueue(void);
++
++#endif /* APP_STACK_EVENTS_H */
+-- 
+2.43.0
+

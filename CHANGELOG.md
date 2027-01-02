@@ -2,6 +2,12 @@
 
 **Deutsch** | [English](CHANGELOG.en.md)
 
+## 0.9.14
+
+- **Kein Nachrichtenpuffer geht mehr verloren:** Kamen im Zigbee-Chip mehr Ereignisse auf einmal an, als seine Warteschlange fasst, verwarf das SDK von NXP sie, gab aber den Puffer der Nachricht nicht frei. Im schlimmsten Fall antwortete der Router bis zum nächsten Neustart nicht mehr. Ab Router-Firmware 26.10.0.9 wird der Puffer frei. Seit 26.10.0.5 war dieser Fall durch die größere Warteschlange schon sehr unwahrscheinlich
+- **Messung der Warteschlange:** Unter `/diag` steht bei `[Zigbee-Chip]`, wie voll sie seit dem letzten Start des Zigbee-Chips höchstens war. Dafür den Zigbee-Chip unter **Zigbee > Zigbee-Chip flashen** auf 26.10.0.9 bringen, neu anlernen musst du nichts
+- **Berichtigt:** Beim Entfernen in Zigbee2MQTT oder ZHA blieb der Rahmenzähler schon immer erhalten. Nur "Kopplung starten" hat ihn vor 26.10.0.7 zurückgesetzt. Im Abschnitt zu 0.9.11 stand es falsch
+
 ## 0.9.13
 
 - **Der Zigbee-Router drängt sich nicht mehr vor:** Bisher bewertete er jede Funkstrecke ab etwa -81 dBm mit der Bestnote. Andere Router schickten ihre Nachrichten deshalb auch dann über das Gateway, wenn die Verbindung kaum noch hielt und es bessere Wege gab. Ab Router-Firmware 26.10.0.8 gibt es die Bestnote erst ab etwa -67 dBm. Verbindungen, die vorher nutzbar waren, bleiben nutzbar, und neu anlernen musst du nichts
@@ -15,7 +21,7 @@
 
 ## 0.9.11
 
-- **Koppeln wirft den Router nicht mehr zurück:** Jede Zigbee-Nachricht trägt einen Zähler, und andere Geräte verwerfen alles, was nicht über dem zuletzt gehörten Wert liegt. "Kopplung starten" und das Entfernen in Zigbee2MQTT oder ZHA haben ihn bisher auf null gesetzt. Geräte, die den alten Wert noch kannten, ignorierten den Router dann stunden- oder tagelang. Ab Router-Firmware 26.10.0.7 läuft der Zähler weiter. Beim ersten Start springt er einmal so weit vor, dass auch die Folgen früherer Kopplungen vorbei sind. Der Router muss dafür nicht neu angelernt werden
+- **Koppeln wirft den Router nicht mehr zurück:** Jede Zigbee-Nachricht trägt einen Zähler, und andere Geräte verwerfen alles, was nicht über dem zuletzt gehörten Wert liegt. "Kopplung starten" hat ihn bisher auf null gesetzt. Geräte, die den alten Wert noch kannten, ignorierten den Router dann stunden- oder tagelang. Ab Router-Firmware 26.10.0.7 läuft der Zähler weiter. Beim ersten Start springt er einmal so weit vor, dass auch die Folgen früherer Kopplungen vorbei sind. Der Router muss dafür nicht neu angelernt werden
 - **Koppeln ohne Programmiermodus:** Das Gateway bittet den Router, sein Netz selbst zu vergessen. Den Speicher des Zigbee-Chips löscht es nur noch, wenn der Router nicht antwortet
 - **Diagnose:** Unter `/diag` steht bei `[Zigbee-Chip]` der "Rahmenzaehler". Er darf nie kleiner werden
 

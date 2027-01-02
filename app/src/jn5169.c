@@ -377,6 +377,8 @@ static int bl_refused(void)
 			 * the byte with it, "Power: +10 dBm" */
 #define POWER_SINCE "26.10.0.4"
 #define APP_COUNT 0x0C	/* since zigbee/0009.patch, "Counter: 0001062345" */
+#define APP_QUEUE 0x0D	/* since zigbee/0011.patch,
+			 * "Queue: max 02, over 00000, lost 00000" */
 #define APP_PING  0x10
 #define APP_ERASE 0x12	/* since zigbee/0009.patch the counter stays */
 
@@ -785,16 +787,27 @@ int jn_diag(char *o, int ol)
 	int n = snprintf(o, ol, "[Zigbee-Chip]\n%sChip-ID %08lx, belegt %d, "
 			 "Anfragen %u\n", held ? "ausgeschaltet\n" : "",
 			 (unsigned long)bl_id, jn_busy, trc_n);
-	char rx[40], *p = NULL;
+	char rx[48], *p = NULL;
+	unsigned q[3];
+	int queue = 0;
 
 	if (!take(rx, sizeof(rx))) {
 		if (!app_ask(APP_COUNT, rx, sizeof(rx), 100))
 			p = strstr(rx, "Counter: ");
+		if (p && n < ol - 80)	/* must never fall, not even by pairing */
+			n += snprintf(o + n, ol - n, "Rahmenzaehler %lu\n",
+				      strtoul(p + 9, NULL, 10));
+		if (p && !app_ask(APP_QUEUE, rx, sizeof(rx), 100)) {
+			p = strstr(rx, "Queue: ");
+			queue = p && sscanf(p, "Queue: max %2u, over %5u, lost "
+					    "%5u", &q[0], &q[1], &q[2]) == 3;
+		}
 		release();
 	}
-	if (p && n < ol - 80)	/* must never fall, not even by pairing */
-		n += snprintf(o + n, ol - n, "Rahmenzaehler %lu\n",
-			      strtoul(p + 9, NULL, 10));
+	if (queue && n < ol - 100)	/* of the events in the router */
+		n += snprintf(o + n, ol - n, "Warteschlange: hoechstens %u von "
+			      "24, %u mal mehr als 3, %u verworfen\n", q[0],
+			      q[1], q[2]);
 	if (first_answer && n < ol - 80)
 		n += snprintf(o + n, ol - n, "erste Antwort nach %lu s\n",
 			      (unsigned long)first_answer / 1000);

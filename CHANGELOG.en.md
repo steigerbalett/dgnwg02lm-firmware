@@ -2,6 +2,12 @@
 
 [Deutsch](CHANGELOG.md) | **English**
 
+## 0.9.14
+
+- **No message buffer is lost any more:** When more events arrived in the Zigbee chip at once than its queue can hold, the SDK of NXP dropped them but did not release the buffer of the message. In the worst case the router did not answer any more until the next restart. From router firmware 26.10.0.9 on the buffer is released. Since 26.10.0.5 the larger queue had already made this case very unlikely
+- **Measuring the queue:** Under `[Zigbee-Chip]`, `/diag` shows the highest fill level ("Warteschlange") since the last start of the Zigbee chip. For this, bring the Zigbee chip to 26.10.0.9 under **Zigbee > Flash the Zigbee chip**, nothing has to be paired again
+- **Corrected:** Removing the router in Zigbee2MQTT or ZHA has always kept the frame counter. Only "Start pairing" set it back before 26.10.0.7. The section on 0.9.11 was wrong about this
+
 ## 0.9.13
 
 - **The Zigbee router no longer pushes itself forward:** So far it gave the best rating to every radio link from about -81 dBm. Other routers therefore sent their messages through the gateway even when the connection barely held and better ways existed. From router firmware 26.10.0.8 on, the best rating starts at about -67 dBm. Links that could be used before can still be used, and nothing has to be paired again
@@ -15,7 +21,7 @@
 
 ## 0.9.11
 
-- **Pairing no longer sets the router back:** Every Zigbee message carries a counter, and other devices drop everything that is not above the value they heard last. "Start pairing" and removing the router in Zigbee2MQTT or ZHA used to set it to zero. Devices that still knew the old value then ignored the router for hours or days. From router firmware 26.10.0.7 on the counter goes on. At the first start it jumps ahead once, far enough that the effects of earlier pairings are over as well. The router does not have to be paired again for this
+- **Pairing no longer sets the router back:** Every Zigbee message carries a counter, and other devices drop everything that is not above the value they heard last. "Start pairing" used to set it to zero. Devices that still knew the old value then ignored the router for hours or days. From router firmware 26.10.0.7 on the counter goes on. At the first start it jumps ahead once, far enough that the effects of earlier pairings are over as well. The router does not have to be paired again for this
 - **Pairing without the programming mode:** The gateway asks the router to forget its network by itself. It only erases the memory of the Zigbee chip if the router does not answer
 - **Diagnosis:** `/diag` shows the "Rahmenzaehler" (frame counter) under `[Zigbee-Chip]`. It must never become smaller
 
